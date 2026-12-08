@@ -1,6 +1,6 @@
 # BranchLink CLI 仕様書
 
-- 仕様バージョン: 0.1.0
+- 仕様バージョン: 0.1.1
 - 更新日: 2026-12-08
 - 状態: MVP設計案（未実装）
 
@@ -467,6 +467,21 @@ Tests/
 
 Core は CLI の入出力に依存させない。プロバイダ、Git 実行、AI、ストレージはテスト用に差し替え可能にする。将来の GUI / ブラウザ拡張は同じユースケースを再利用する。
 
+### 10.1 Make によるビルドと配布用アーカイブ
+
+プロジェクトルートで Make を実行する。Swift Package Manager の中間ファイルは `build/` に置く。
+
+| コマンド | 動作 |
+|---|---|
+| `make` / `make build` | Release ビルドを実行し、`bin/branchlink` に出力する |
+| `make install` | ビルドして `~/.local/bin/branchlink` にコピーする |
+| `make uninstall` | インストール先の `branchlink` を削除する |
+| `make release` | 実行ファイルを `dist/branchlink-macos-<arch>.tar.gz` にまとめる。`<arch>` はビルドした Mac のアーキテクチャ |
+| `make test` | Swift Package Manager のテストを実行する |
+| `make clean` | `build/`、`bin/`、`dist/` を削除する |
+
+インストール先を変更する場合は `make install INSTALL_DIR=<path>` を使い、アンインストール時にも同じ値を指定する。
+
 ## 11. MVP 受け入れ条件
 
 - [ ] init で任意の保存先を指定し、再起動後も利用できる。
@@ -493,7 +508,7 @@ Core は CLI の入出力に依存させない。プロバイダ、Git 実行、
 
 ## 13. 未確定事項
 
-- 最低 macOS / Swift バージョン、配布方法、依存ライブラリ。
+- 最低 macOS / Swift バージョン、配布チャネルと署名要件、依存ライブラリ。
 - Foundation Models の利用可否とブランチ名生成品質。
 - Asana の組織別 PAT 制限と実際の URL バリエーション。
 - Markdown 管理セクションの厳密なシリアライズ方式。
@@ -517,4 +532,5 @@ Core は CLI の入出力に依存させない。プロバイダ、Git 実行、
 
 | バージョン | 日付 | 内容 |
 |---|---|---|
+| 0.1.1 | 2026-12-08 | Make によるビルド、ローカルインストール、配布用アーカイブ作成、テスト、生成物の削除を定義 |
 | 0.1.0 | 2026-12-08 | 初版。link への create 統合、Git 管理可能な保存形式、GitHub/Asana 認証、将来のブラウザ拡張向け CLI 契約を定義 |
