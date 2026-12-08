@@ -1,6 +1,6 @@
 # BranchLink CLI 仕様書
 
-- 仕様バージョン: 0.1.1
+- 仕様バージョン: 0.1.2
 - 更新日: 2026-12-08
 - 状態: MVP設計案（未実装）
 
@@ -152,10 +152,10 @@ branchlink show [--branch <name>] [--format text|json|markdown]
 ### 4.5 `open`
 
 ```sh
-branchlink open [--branch <name>] [--all|--copy|--local]
+branchlink open [--branch <name>] [--all] [--copy|--local]
 ```
 
-元 Issue を既定ブラウザで開く。`--copy` は URL をクリップボードへコピー、`--local` は保存 Markdown を開く。複数 Issue がある場合は対話で選択し、`--all` で全件対象とする。非対話で選択が曖昧ならエラー。`--copy` と `--local` は排他。
+元 Issue を既定ブラウザで開く。`--copy` は `copy` コマンドと同じ動作で、`--local` は保存 Markdown を開く。複数 Issue がある場合は対話で選択し、`--all` で全件対象とする。非対話で選択が曖昧ならエラー。`--copy` と `--local` は排他。
 
 ### 4.6 `search`
 
@@ -260,6 +260,16 @@ branchlink config set branch.base develop --local
 | `auth test <url>` | 課題の読み取り権限を確認 |
 
 GitHub のログアウトは他ツールにも影響するため MVP では `gh auth logout` を案内するのみ。Asana の logout はローカル保存の削除であり、サーバー側のトークン失効ではない。
+
+### 4.14 `copy`
+
+```sh
+branchlink copy [--branch <name>] [--all]
+```
+
+現在のブランチに紐づく保存済み Issue の URL をクリップボードにコピーする。`--branch` で対象ブランチを指定できる。複数 Issue がある場合は対話で1件を選び、`--all` で全件の URL を改行区切りでコピーする。非対話で選択が曖昧な場合や、紐づく Issue がない場合はエラー。ネットワーク通信は行わず、`--offline` も指定できる。
+
+成功時はコピーした URL を標準出力に表示する。`--json` の場合は `result` に URL の配列を返す。
 
 ## 5. データ永続化
 
@@ -489,6 +499,7 @@ Core は CLI の入出力に依存させない。プロバイダ、Git 実行、
 - [ ] link で新規ブランチ名候補を生成・選択・編集できる。
 - [ ] 既存ブランチへの紐づけ、新規作成、複数 Issue の紐づけが可能。
 - [ ] show / search / list がネットワークなしで動作する。
+- [ ] copy で保存済み Issue の URL をコピーでき、非対話で複数件ある場合は `--all` で全件をコピーできる。
 - [ ] 日本語本文の部分一致からブランチを特定できる。
 - [ ] switch が既存ブランチに安全に切り替える。
 - [ ] ブランチ削除後も保存情報が残り検索できる。
@@ -532,5 +543,6 @@ Core は CLI の入出力に依存させない。プロバイダ、Git 実行、
 
 | バージョン | 日付 | 内容 |
 |---|---|---|
+| 0.1.2 | 2026-12-08 | Issue の URL をクリップボードにコピーする `copy` コマンドを追加 |
 | 0.1.1 | 2026-12-08 | Make によるビルド、ローカルインストール、配布用アーカイブ作成、テスト、生成物の削除を定義 |
 | 0.1.0 | 2026-12-08 | 初版。link への create 統合、Git 管理可能な保存形式、GitHub/Asana 認証、将来のブラウザ拡張向け CLI 契約を定義 |
