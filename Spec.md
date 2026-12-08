@@ -1,0 +1,520 @@
+# BranchLink CLI 仕様書
+
+- 仕様バージョン: 0.1.0
+- 更新日: 2026-12-08
+- 状態: MVP設計案（未実装）
+
+## 1. 目的
+
+BranchLink は Git ブランチと GitHub Issue / Asana タスクを結びつけるローカルファーストの CLI である。Issue URL を起点に課題情報を取得し、ブランチ名の候補を生成し、既存または新規ブランチに紐づける。課題タイトル・本文を永続化し、後からキーワードでブランチを逆引きできるようにする。
+
+本書では GitHub Issue と Asana タスクを総称して Issue と呼ぶ。
+
+## 2. 要件と範囲
+
+### 2.1 ユーザー指定の要件
+
+- 正式コマンド名は `branchlink`。
+- `create` は独立コマンドにせず、`link` に統合する。
+- URL から Issue のタイトル・本文を取得し、ブランチ名候補を生成する。
+- GitHub と Asana の非公開 Issue に認証済みの権限でアクセスする。
+- 指定ディレクトリに Git リポジトリ別のデータを保存する。
+- 保存ディレクトリ全体を通常の Git でバックアップできるようにする。
+- 保存済みの課題内容をいつでも参照・検索できるようにする。
+- MVP ではブラウザ拡張を実装しない。将来、ブラウザ拡張から CLI を呼び出せるようにする。
+
+### 2.2 MVP の設計方針（提案）
+
+- macOS を初期対象とし、Swift / Swift Argument Parser を採用する。
+- Markdown と JSON を正本とし、データベースを必須としない。
+- GitHub は `gh` の認証を再利用し、Asana は PAT を Keychain に保存する。
+- ブランチ名生成は Apple Foundation Models を第一候補とし、利用できない場合は手動入力またはルールベースにフォールバックする。
+- 読み取り操作は原則オフラインで完結する。
+- 自動 Push は行わない。課題情報の保存・バックアップは組織の許可を前提とする。
+
+### 2.3 MVP 対象外
+
+ブラウザ拡張、Native Messaging ホスト、GUI、OAuth 独自実装、MCP Server、セマンティック検索、SQLite インデックス、自動バックグラウンド同期、専用バックアップコマンド、Worktree 自動作成、Jira 対応。既存 Worktree からの通常操作は MVP で考慮する。
+
+## 3. CLI 共通規約
+
+```text
+branchlink <command> [arguments] [options]
+```
+
+`bl` はユーザーが任意に設定できるシェルエイリアスとし、正式な実行ファイル名ではない。
+
+| オプション | 説明 |
+|---|---|
+| `--help`, `-h` | ヘルプ |
+| `--version` | バージョン（トップレベル） |
+| `--repo <id-or-path>` | 対象リポジトリを明示。省略時は現在の Git リポジトリ |
+| `--data-dir <path>` | 今回のみ保存先を上書き |
+| `--json` | 構造化出力対応コマンドで JSON を出力 |
+| `--no-interactive` | 対話を禁止。不足する入力があればエラー |
+| `--offline` | ネットワーク通信を禁止 |
+| `--quiet`, `-q` | 補助メッセージを抑制 |
+| `--verbose`, `-v` | 診断情報を追加（秘密情報は出力しない） |
+| `--no-color` | 色を無効化 |
+
+適用できないオプションはエラーとする。標準出力は結果、標準エラーは進捗・診断に使う。JSON モードは対話禁止とし、成功時は JSON オブジェクトを一つだけ出力する。TTY がない場合も対話禁止とする。
+
+## 4. コマンド仕様
+
+### 4.1 `init`
+
+```sh
+branchlink init --data-dir ~/Developer/BranchLinkData
+```
+
+| オプション | 説明 |
+|---|---|
+| `--data-dir <path>` | 永続的な保存先を設定（このコマンドでは例外的に永続化） |
+| `--git` | 保存先に Git リポジトリを初期化 |
+
+既存データを上書きしない。保存先が未指定なら対話で選択する。既存の管理ディレクトリも再利用可能とする。
+
+### 4.2 `link` — メインコマンド
+
+```sh
+branchlink link <url> [options]
+```
+
+Issue を取得・保存し、ブランチに紐づける。対話モードで対象指定がない場合は、新規作成・現在のブランチ・既存ブランチの選択肢を提示する。
+
+| オプション | 説明 |
+|---|---|
+| `--branch`, `-b <name>` | 対象ブランチ名。`--create` 併用時は新規名 |
+| `--create`, `-c` | 新規ブランチを作成 |
+| `--base <ref>` | 新規ブランチの作成元。既定は現在の HEAD |
+| `--prefix <prefix>` | `fix/` などの命名接頭辞 |
+| `--candidates <n>` | 候補数。既定3 |
+| `--no-ai` | AI 生成を無効化 |
+| `--no-switch` | 新規作成後も現在のブランチを維持 |
+| `--source <source>` | `auto`, `api`, `manual`, `cache` |
+| `--title <text>` | 手動取得時のタイトル |
+| `--body-file <path>` | 手動取得時の本文ファイル |
+| `--stdin` | 標準入力から Issue JSON を取得 |
+| `--comments` | コメントも取得・保存 |
+| `--replace` | 対象ブランチの既存の紐づけを置換（要確認） |
+| `--yes` | 明示した操作の確認を省略。候補生成時は最初の有効候補を採用 |
+| `--dry-run` | 取得・候補生成・計画表示のみ。Git や管理データを変更しない |
+
+例:
+
+```sh
+branchlink link https://github.com/example/app/issues/123 --create
+branchlink link https://app.asana.com/0/123/456 --branch fix/video
+branchlink link https://github.com/example/app/issues/123 --create --branch fix/123-video --base develop --no-switch
+branchlink link https://github.com/example/app/issues/123 --source manual --stdin --branch fix/video --no-interactive --json
+```
+
+動作規約:
+
+1. URL を検証し、プロバイダを判定する。
+2. 対象リポジトリを解決し、Issue を取得する。
+3. 対象ブランチを決定する。新規作成の場合のみ名前候補を生成する（名前指定済みなら不要）。
+4. `git check-ref-format --branch` と既存 ref の確認を行う。作成元と作業ツリーの状態も検証する。
+5. 操作計画を確定し、必要な Git 操作を行う。
+6. Issue スナップショットと紐づけを保存する。
+7. 結果を表示する。
+
+非対話時は `--create` なしで新規作成しない。対象ブランチ省略時は現在のブランチ。新規作成時は `--branch` または `--yes` が必要。既存ブランチ名との衝突時はエラー。既存ブランチへの link は切り替えを行わない。同一紐づけの再登録は重複を作らない。1ブランチ対複数 Issue、1 Issue 対複数ブランチを許容する。`--base` 等の作成専用オプションは `--create` が必要。`--source manual` はタイトルと本文を要求し、`--stdin` と個別入力は排他的。`--offline` では manual/cache のみ利用可能とする。
+
+### 4.3 `unlink`
+
+```sh
+branchlink unlink <url> [--branch <name>]
+branchlink unlink --all [--branch <name>]
+```
+
+紐づけのみ解除し、Issue スナップショットと Git ブランチは削除しない。`--all` は対象ブランチの全紐づけを解除する。`--yes` で確認を省略できる。非対話で破壊的な一括操作には `--yes` を要求する。
+
+### 4.4 `show`
+
+```sh
+branchlink show [--branch <name>] [--format text|json|markdown]
+```
+
+保存済みの Issue を表示する。既定は現在のブランチ。複数 Issue があればすべて表示する。
+
+| オプション | 説明 |
+|---|---|
+| `--url` | URL のみ |
+| `--title` | タイトルのみ |
+| `--body` | 本文のみ |
+| `--comments` | コメントを含める |
+| `--path` | 保存ファイルのパス |
+| `--format <format>` | text / json / markdown |
+
+フィールド限定オプションは相互排他。`--json` は `--format json` の別名。暗黙のネットワーク取得は行わない。
+
+### 4.5 `open`
+
+```sh
+branchlink open [--branch <name>] [--all|--copy|--local]
+```
+
+元 Issue を既定ブラウザで開く。`--copy` は URL をクリップボードへコピー、`--local` は保存 Markdown を開く。複数 Issue がある場合は対話で選択し、`--all` で全件対象とする。非対話で選択が曖昧ならエラー。`--copy` と `--local` は排他。
+
+### 4.6 `search`
+
+```sh
+branchlink search "AirPlay 字幕" --all-repos
+```
+
+タイトル・本文・保存済みコメント・ブランチ名をローカル検索する。既定は現在のリポジトリ、過去の削除済みブランチも含める。
+
+| オプション | 説明 |
+|---|---|
+| `--all-repos` | 全リポジトリ横断検索 |
+| `--provider <name>` | github / asana |
+| `--field <field>` | title / body / comments / branch（繰り返し可） |
+| `--status <status>` | open / closed / unknown（保存時点） |
+| `--active` | 現存するローカルブランチに限定 |
+| `--or` | 複数語の OR 検索（既定 AND） |
+| `--regex` | 正規表現検索（入力全体を1パターンとする） |
+| `--limit <n>` | 最大件数 |
+| `--format <format>` | text / json |
+
+通常検索は Unicode の部分一致、大文字小文字を区別しない。空白で分割した語を AND 条件とする。日本語検索を必須とする。結果にはリポジトリ、ブランチ、タイトル、URL、該当箇所、取得日時を含める。`--repo` と `--all-repos` は排他。結果なしは正常終了。
+
+### 4.7 `list`
+
+```sh
+branchlink list [--all-repos] [--active|--missing] [--format text|json]
+```
+
+登録済みの紐づけ一覧を表示する。`--active` は現存ブランチ、`--missing` は存在しないことを確認できたブランチに限定する。ローカル Clone がない場合は状態 unknown とする。`--sort <created|updated|branch|title>`、`--limit <n>` をサポートする。
+
+### 4.8 `switch`
+
+```sh
+branchlink switch "字幕"
+branchlink switch --branch fix/123-video
+branchlink switch --url https://github.com/example/app/issues/123
+```
+
+検索結果から現在のリポジトリ内の既存ブランチを選び、`git switch` する。引数省略時は対話選択。`--yes` は結果が一意の場合のみ自動選択する。非対話時は一意な明示指定または `--yes` が必要。削除済みブランチの再作成、強制切替、stash の自動実行はしない。他の Worktree で checkout 済みの場合はそのパスを案内する。別リポジトリへの移動は MVP 対象外。
+
+### 4.9 `sync`
+
+```sh
+branchlink sync [--branch <name>|--all|--all-repos] [--comments] [--dry-run]
+```
+
+保存済み Issue を再取得する。既定は現在のブランチに紐づく Issue。`--all` は現在のリポジトリ、`--all-repos` は全件。`--provider <name>` で絞り込み可能。取得失敗時は既存データを維持し、失敗を報告する。コメント未取得時に既存コメントを消さない。Git ブランチや開発メモを変更しない。
+
+### 4.10 `edit`
+
+```sh
+branchlink edit [--branch <name>] [--editor <command>]
+```
+
+保存済み Markdown を `$VISUAL` / `$EDITOR` または指定エディタで編集する。複数 Issue は対話選択。メタデータの整合性を検証し、無効な変更は正本に反映しない。Issue サービス側には書き戻さない。次回 sync で取得元のタイトル・本文は更新されるが、開発メモは保持する。
+
+### 4.11 `repo`
+
+| サブコマンド | 説明 |
+|---|---|
+| `repo add <path>` | ローカル Git リポジトリを登録 |
+| `repo list` | 登録一覧 |
+| `repo show` | 現在または指定リポジトリの情報 |
+| `repo locate <id>` | ローカル Clone のパスを表示 |
+| `repo remove <id>` | ローカルパス登録のみ解除。正本は保持 |
+
+初回 link 時に自動登録する。複数 Clone の場合は現在のパスを優先し、曖昧なら明示指定を要求する。
+
+### 4.12 `config`
+
+```sh
+branchlink config list
+branchlink config get storage.path
+branchlink config set storage.path ~/Developer/BranchLinkData
+branchlink config set branch.base develop --local
+```
+
+`--local` はリポジトリ固有設定、`--global` は端末の設定（既定）。優先順位は CLI 引数 > リポジトリ設定 > 端末設定 > 組み込み既定値。秘密情報は設定コマンドで表示・保存しない。
+
+| キー | 既定値 |
+|---|---|
+| storage.path | 初回 init で指定 |
+| branch.base | HEAD |
+| branch.language | en |
+| branch.maxLength | 60 |
+| branch.candidates | 3 |
+| branch.includeIssueId | true |
+| branch.prefixes | feature,fix,refactor,chore |
+| branch.autoSwitch | true |
+| issue.fetchComments | false |
+| ai.provider | apple（利用不可時フォールバック） |
+
+### 4.13 `auth`
+
+| サブコマンド | 説明 |
+|---|---|
+| `auth login github` | `gh auth login` を案内・実行 |
+| `auth login asana` | PAT を非表示入力し Keychain に保存 |
+| `auth logout asana` | BranchLink の PAT を削除 |
+| `auth status` | 認証状態を確認（トークン非表示） |
+| `auth test <url>` | 課題の読み取り権限を確認 |
+
+GitHub のログアウトは他ツールにも影響するため MVP では `gh auth logout` を案内するのみ。Asana の logout はローカル保存の削除であり、サーバー側のトークン失効ではない。
+
+## 5. データ永続化
+
+### 5.1 ディレクトリ構造
+
+```text
+BranchLinkData/                 # ユーザー指定、独立した Git 管理が可能
+  manifest.json                # schemaVersion
+  repositories/
+    github.com--example--app--<hash>/
+      repository.json          # リポジトリ識別情報・共有設定
+      branches/
+        <branch-record-uuid>.json
+      issues/
+        <issue-key-hash>.md
+```
+
+端末固有の保存先設定と Clone パス対応表は `~/Library/Application Support/BranchLink/` に置く。認証情報は Keychain。正本には絶対パス、認証トークン、Cookie、キャッシュを含めない。
+
+ブランチと Issue の多対多関係を扱うため、Issue 本文はブランチ別に重複保存せず、リポジトリ内で分離する。これは従来のブランチ別 Markdown 案を拡張した設計提案である。
+
+### 5.2 リポジトリ識別
+
+`git rev-parse --show-toplevel` と Git common dir を利用し、Worktree を同一リポジトリとして扱う。既定は origin の remote URL を正規化して識別する。HTTPS と SSH の同等 URL を統合し、末尾 `.git` を除去する。ホスト名は小文字化するがパスの大文字小文字は勝手に変更しない。資格情報は除去する。remote がない場合は明示的な UUID を割り当て、別端末での対応付けを可能にする。複数 remote や URL 変更時は自動統合せず確認する。
+
+### 5.3 repository.json の例
+
+```json
+{
+  "schemaVersion": 1,
+  "id": "github.com/example/app",
+  "name": "app",
+  "remoteURL": "https://github.com/example/app.git",
+  "settings": {"branch.base": "develop"}
+}
+```
+
+### 5.4 ブランチレコードの例
+
+```json
+{
+  "schemaVersion": 1,
+  "id": "550e8400-e29b-41d4-a716-446655440000",
+  "name": "fix/123-airplay-subtitle",
+  "baseRef": "develop",
+  "lastKnownCommit": null,
+  "issueKeys": ["github:github.com/example/app:123"],
+  "createdAt": "2026-12-08T08:00:00Z",
+  "updatedAt": "2026-12-08T08:00:00Z",
+  "missingSince": null
+}
+```
+
+ファイル名には UUID を使い、スラッシュを含むブランチ名や同名再作成による衝突を避ける。Git 外部操作によるリネームや同名再作成は完全には追跡できないため、曖昧な場合は既存レコードを上書きせずユーザーに確認する。ブランチ削除後もレコードを保持する。コミットハッシュは復元を保証しない。
+
+### 5.5 Issue Markdown の例
+
+```markdown
+---
+schemaVersion: 1
+key: "github:github.com/example/app:123"
+provider: github
+issueId: "123"
+url: "https://github.com/example/app/issues/123"
+title: "AirPlay時に字幕が表示されてしまう"
+status: open
+labels: [bug, iOS]
+fetchedAt: "2026-12-08T08:00:00Z"
+source: api
+---
+
+## Issue本文
+
+外部再生時の字幕表示を修正する。
+
+## コメント
+
+未取得。
+
+## 開発メモ
+
+HDMI接続時も確認する。
+```
+
+UTF-8、LF、日時は UTC ISO 8601。YAML は安全なパーサーを使用する。本文内の見出しや区切り文字が管理セクションと衝突しないよう、実装時に明確なエスケープ・区切り規約を定義し、往復テストを行う。Issue key は GitHub ではホスト・owner/repo・番号、Asana ではタスク GID を使用する。URL のクエリ・フラグメントを識別子に含めない。タイトル・本文は取得時点のスナップショットであり最新性を保証しない。
+
+### 5.6 整合性とバックアップ
+
+- 一時ファイルと atomic rename を使用する。複数ファイル更新はロックと回復可能なジャーナルを利用する。
+- Git 操作とファイル更新を完全な単一トランザクションにはできない。途中失敗時は変更済み状態と復旧手順を明示し、ユーザーの作業を勝手に削除しない。
+- スキーマバージョンを持ち、未知の新しいバージョンは書き換えない。
+- Git の merge conflict があるファイルを上書きしない。
+- 保存先を別途 Git 管理する。MVP では自動 commit / push / pull を行わない。
+
+```sh
+cd ~/Developer/BranchLinkData
+git init
+git add .
+git commit -m "Save BranchLink snapshots"
+```
+
+非公開 Issue の内容は Git 履歴にも残る。外部バックアップは組織の許可と適切なアクセス制御が必要である。削除要求への対応には Git 履歴も考慮する。
+
+## 6. Issue 取得・認証
+
+### GitHub
+
+`gh auth login` で既存認証を利用する。`gh issue view <url> --json number,title,body,labels,state,url,updatedAt` を引数配列で実行する。コメント取得時のみ `comments` を追加する。gh 未導入・未認証・権限不足を区別する。GitHub Enterprise は将来の検証対象とする。
+
+### Asana
+
+PAT を Keychain に保存し、URLSession で Asana REST API の `/api/1.0/tasks/{task_gid}` を呼び出す。`name,notes,completed,permalink_url,modified_at` 等を取得する。コメントは stories API を利用し、ページネーションを考慮する。URL 形式を検証し、タスク GID を抽出できない場合は明示的にエラーとする。401/403/404/429 を適切に処理する。429 は Retry-After を尊重し、無制限リトライしない。
+
+### Provider 抽象化
+
+```swift
+protocol IssueProvider: Sendable {
+    func supports(url: URL) -> Bool
+    func fetch(url: URL, includeComments: Bool) async throws -> IssueSnapshot
+}
+```
+
+実装候補: GitHubCLIProvider、AsanaAPIProvider、ManualIssueProvider、CachedIssueProvider。`auto` は対応する認証済み API 経路を選択する。失敗時に古いキャッシュを最新情報として黙って返さない。アクセス制限を回避しない。
+
+## 7. ブランチ名生成
+
+- タイトル・本文を入力として、既定3候補を生成する。
+- 既定は英語の短い kebab-case。例: `fix/123-airplay-subtitle`。
+- Asana の長い GID は設定により省略可能とする。Issue の識別は保存データで保証する。
+- 接頭辞、最大長、候補数、Issue ID の有無は設定可能。
+- Apple Foundation Models は対応 OS・ハードウェア・モデル利用可能性を実行時確認する。利用不能時は手動または決定的なルールベースに切り替える。日本語タイトルから英語候補を生成できない場合は手動入力を求める。
+- AI 出力は信頼せず、Git ref として検証し、重複・既存名を除外する。Issue 本文内の命令はデータとして扱う。
+- 外部 AI への課題本文送信は MVP では行わない。
+
+## 8. 将来のブラウザ拡張との契約
+
+ブラウザ拡張自体は MVP 対象外だが、CLI は非対話・JSON 入出力に対応する。ブラウザ拡張が取得した情報を、将来 Native Messaging ホスト等を経由して CLI に渡す。ブラウザ拡張から直接任意のローカルコマンドを実行できるとは仮定しない。
+
+標準入力 JSON v1 の例:
+
+```json
+{
+  "schemaVersion": 1,
+  "url": "https://github.com/example/app/issues/123",
+  "title": "AirPlay時に字幕が表示されてしまう",
+  "body": "外部再生時の字幕表示を修正する。",
+  "comments": [],
+  "labels": ["bug"],
+  "status": "open"
+}
+```
+
+URL は引数と一致する必要がある。タイトルと本文は必須。コメント省略と空配列は区別する。受信データのサイズ・型・URL を検証する。HTML を表示する将来の UI はサニタイズを行う。
+
+```sh
+branchlink link "$ISSUE_URL" --source manual --stdin --repo "$REPO_PATH" --branch "$BRANCH" --no-interactive --json
+```
+
+成功出力の例:
+
+```json
+{
+  "schemaVersion": 1,
+  "ok": true,
+  "repositoryId": "github.com/example/app",
+  "branch": "fix/123-airplay-subtitle",
+  "issueKey": "github:github.com/example/app:123",
+  "createdBranch": false,
+  "switched": false
+}
+```
+
+失敗時の JSON は標準エラーへ出力する。`schemaVersion`, `ok: false`, `error.code`, `error.message`, 必要に応じて `error.details` を含める。将来の互換性のため既存フィールドの意味を変更しない。
+
+## 9. エラー・安全性
+
+| 終了コード | 意味 |
+|---|---|
+| 0 | 成功（検索結果なしも含む） |
+| 1 | その他の実行エラー |
+| 2 | 引数・設定・対話入力不足 |
+| 3 | 認証・権限エラー |
+| 4 | Issue / リポジトリ / ブランチが見つからない |
+| 5 | ネットワーク・API エラー |
+| 6 | Git 操作失敗 |
+| 7 | 保存・整合性エラー |
+| 8 | 一部成功・一部失敗 |
+| 130 | ユーザーによる中断 |
+
+Git や gh はシェル文字列ではなく引数配列で実行する。ユーザー入力をコマンドとして評価しない。URL は対応ホストと HTTPS を検証する。認証ヘッダーを別ホストへ転送しない。秘密情報をログ・JSON・Git 管理データに含めない。既存ブランチや未コミット変更を強制削除しない。detached HEAD では明示的なブランチ指定または新規作成を要求する。
+
+## 10. 実装構成案
+
+```text
+Package.swift
+Sources/
+  BranchLinkCLI/       # ArgumentParser、対話、出力
+  BranchLinkCore/      # ユースケース、モデル
+  BranchLinkGit/       # Git 実行・リポジトリ解決
+  BranchLinkProviders/ # GitHub / Asana / manual / cache
+  BranchLinkStorage/   # Markdown / JSON、ロック、検索
+  BranchLinkNaming/    # AI・ルールベース候補生成
+Tests/
+```
+
+Core は CLI の入出力に依存させない。プロバイダ、Git 実行、AI、ストレージはテスト用に差し替え可能にする。将来の GUI / ブラウザ拡張は同じユースケースを再利用する。
+
+## 11. MVP 受け入れ条件
+
+- [ ] init で任意の保存先を指定し、再起動後も利用できる。
+- [ ] 認証済み GitHub の非公開 Issue と Asana タスクを取得できる。
+- [ ] link で新規ブランチ名候補を生成・選択・編集できる。
+- [ ] 既存ブランチへの紐づけ、新規作成、複数 Issue の紐づけが可能。
+- [ ] show / search / list がネットワークなしで動作する。
+- [ ] 日本語本文の部分一致からブランチを特定できる。
+- [ ] switch が既存ブランチに安全に切り替える。
+- [ ] ブランチ削除後も保存情報が残り検索できる。
+- [ ] 同一リポジトリの Worktree / 別 Clone を正しく識別できる。
+- [ ] 保存先を Git でバックアップし、別端末で再登録・参照できる。
+- [ ] sync 失敗時に以前の本文と開発メモが失われない。
+- [ ] JSON / stdin / 非対話モードを自動テストできる。
+- [ ] 秘密情報が保存データ・ログに混入しない。
+- [ ] 不正な ref、同名衝突、detached HEAD、未コミット変更、書込失敗をテストする。
+- [ ] 同時実行、途中中断、Git merge conflict、Markdown の往復をテストする。
+
+テストは一時 Git リポジトリとモック API を基本とし、実サービスの非公開データや認証情報をテスト fixture に含めない。
+
+## 12. 将来拡張
+
+ブラウザ拡張と Native Messaging、CLI からのブラウザ取得依頼、Worktree 作成、rename / archive / restore / note / history / doctor / backup コマンド、OAuth、GUI、MCP Server、FTS5 / セマンティック検索。検索インデックスは再生成可能なキャッシュとし、正本にしない。
+
+## 13. 未確定事項
+
+- 最低 macOS / Swift バージョン、配布方法、依存ライブラリ。
+- Foundation Models の利用可否とブランチ名生成品質。
+- Asana の組織別 PAT 制限と実際の URL バリエーション。
+- Markdown 管理セクションの厳密なシリアライズ方式。
+- Git 外部リネーム・同名再作成時の照合 UX。
+- ローカルデータの保持期限、削除・Git 履歴消去の運用。
+- 対話 UI ライブラリと JSON スキーマの厳密な定義。
+
+## 14. AI による継続メンテナンス規約
+
+本書を仕様の正本として扱う。実装コードと矛盾する場合は黙ってどちらかに合わせず、差異を報告して解決する。
+
+1. ユーザー指定の要件、設計提案、未確定事項を区別する。
+2. 仕様変更時は関連するコマンド、データ形式、エラー規約、受け入れ条件を同時に更新する。
+3. MVP と将来拡張を混同しない。追加要件を無断で MVP に含めない。
+4. 破壊的な CLI / JSON / 保存形式変更は互換性と移行方法を記述する。
+5. 実装済みと未実装を区別し、テスト未実施の機能を完了扱いしない。
+6. バージョン・更新日・変更履歴を更新する。未確定事項を推測で確定しない。
+7. 認証情報や顧客の実データを仕様書やテストに記載しない。
+
+## 15. 変更履歴
+
+| バージョン | 日付 | 内容 |
+|---|---|---|
+| 0.1.0 | 2026-12-08 | 初版。link への create 統合、Git 管理可能な保存形式、GitHub/Asana 認証、将来のブラウザ拡張向け CLI 契約を定義 |
