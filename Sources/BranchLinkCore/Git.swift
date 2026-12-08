@@ -1,0 +1,262 @@
+import Foundation
+
+public struct CommandResult: Sendable {
+    public let status: Int32
+    public let stdout: Data
+    public let stderr: Data
+
+    public init(status: Int32, stdout: Data = Data(), stderr: Data = Data()) {
+        self.status = status
+        self.stdout = stdout
+        self.stderr = stderr
+    }
+
+    var output: String { String(decoding: stdout, as: UTF8.self) }
+}
+
+public protocol CommandRunning: Sendable {
+    func run(_ program: String, _ arguments: [String], in directory: URL?,
+             environment: [String: String], interactive: Bool) throws -> CommandResult
+}
+
+public struct SystemCommands: CommandRunning {
+    public init() {}
+
+    public func run(_ program: String, _ arguments: [String], in directory: URL?,
+                    environment: [String: String] = [:], interactive: Bool = false) throws -> CommandResult {
+        let process = Process()
+        process.executableURL = URL(filePath: "/usr/bin/env")
+        process.arguments = [program] + arguments
+        process.currentDirectoryURL = directory
+        var env = ProcessInfo.processInfo.environment
+        if program == "git" {
+            for key in ["GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GIT_NAMESPACE"] {
+                env.removeValue(forKey: key)
+            }
+        }
+        process.environment = env.merging(environment) { _, value in value }
+        if interactive {
+            process.standardOutput = FileHandle.standardError
+            try process.run()
+            process.waitUntilExit()
+            return CommandResult(status: process.terminationStatus)
+        }
+        // Regular files let both streams drain even when a subprocess writes more than a pipe buffer.
+        let temporary = FileManager.default.temporaryDirectory.appending(path: "branchlink-\(UUID())")
+        try FileManager.default.createDirectory(at: temporary, withIntermediateDirectories: false,
+                                                attributes: [.posixPermissions: 0o700])
+        defer { try? FileManager.default.removeItem(at: temporary) }
+        let output = temporary.appending(path: "output")
+        let diagnostics = temporary.appending(path: "diagnostics")
+        try Data().write(to: output)
+        try Data().write(to: diagnostics)
+        let stdout = try FileHandle(forWritingTo: output)
+        let stderr = try FileHandle(forWritingTo: diagnostics)
+        let outputReader = try FileHandle(forReadingFrom: output)
+        let diagnosticReader = try FileHandle(forReadingFrom: diagnostics)
+        defer {
+            try? stdout.close()
+            try? stderr.close()
+            try? outputReader.close()
+            try? diagnosticReader.close()
+        }
+        try FileManager.default.removeItem(at: output)
+        try FileManager.default.removeItem(at: diagnostics)
+        process.standardInput = FileHandle.nullDevice
+        process.standardOutput = stdout
+        process.standardError = stderr
+        try process.run()
+        process.waitUntilExit()
+        return try CommandResult(status: process.terminationStatus, stdout: outputReader.readToEnd() ?? Data(),
+                                 stderr: diagnosticReader.readToEnd() ?? Data())
+    }
+}
+
+public struct LocalRepository: Sendable, Equatable {
+    public let root: URL
+    public let commonDir: URL
+    public let remote: GitRemote?
+    public let remoteCount: Int
+}
+
+public struct GitRemote: Sendable, Equatable {
+    public let id: String
+    public let safeURL: String
+    public let name: String
+
+    public init?(_ raw: String) {
+        let value = raw.trimmed
+        let parsed: URLComponents?
+        if value.contains("://") {
+            parsed = URLComponents(string: value)
+        } else if let separator = value.firstIndex(of: ":"), !value[..<separator].contains("/") {
+            let host = value[..<separator].split(separator: "@").last ?? ""
+            parsed = URLComponents(string: "ssh://\(host)/\(value[value.index(after: separator)...])")
+        } else {
+            return nil
+        }
+        guard let parts = parsed, let host = parts.host?.lowercased(), !host.isEmpty,
+              let scheme = parts.scheme?.lowercased(), ["https", "http", "ssh", "git"].contains(scheme)
+        else { return nil }
+        var components = parts.path.split(separator: "/").map(String.init)
+        guard let last = components.popLast() else { return nil }
+        components.append(last.hasSuffix(".git") ? String(last.dropLast(4)) : last)
+        guard components.allSatisfy({ !$0.isEmpty && $0 != "." && $0 != ".." }) else { return nil }
+        name = components.last ?? ""
+        let port = parts.port.flatMap { (scheme == "ssh" && $0 == 22) || (scheme == "https" && $0 == 443) || (scheme == "http" && $0 == 80) ? nil : $0 }
+        var sanitized = URLComponents()
+        sanitized.scheme = scheme
+        sanitized.host = host
+        sanitized.port = port
+        sanitized.path = "/" + components.joined(separator: "/") + ".git"
+        guard let path = sanitized.url?.absoluteString else { return nil }
+        id = host + (port.map { ":\($0)" } ?? "") + "/" + components.joined(separator: "/")
+        safeURL = path
+    }
+}
+
+public struct GitClient: Sendable {
+    let commands: any CommandRunning
+
+    public init(commands: any CommandRunning = SystemCommands()) { self.commands = commands }
+
+    @discardableResult
+    func run(_ arguments: [String], at directory: URL) throws -> CommandResult {
+        do {
+            return try commands.run("git", arguments, in: directory,
+                                    environment: ["LC_ALL": "C", "GIT_TERMINAL_PROMPT": "0"], interactive: false)
+        } catch {
+            throw BranchLinkError.git("Could not run Git in \(directory.path).")
+        }
+    }
+
+    public func repository(at path: URL) throws -> LocalRepository {
+        let rootResult = try run(["rev-parse", "--show-toplevel"], at: path)
+        guard rootResult.status == 0 else { throw BranchLinkError.missing("No Git working tree at \(path.path).") }
+        let root = localFile(rootResult.output.trimmingCharacters(in: .newlines)).resolvingSymlinksInPath()
+        let commonResult = try run(["rev-parse", "--path-format=absolute", "--git-common-dir"], at: root)
+        guard commonResult.status == 0 else { throw BranchLinkError.git("Could not resolve the Git common directory.") }
+        let common = localFile(commonResult.output.trimmingCharacters(in: .newlines)).resolvingSymlinksInPath()
+        let remotes = try run(["remote"], at: root)
+        guard remotes.status == 0 else { throw BranchLinkError.git("Could not read Git remotes.") }
+        let origin = try run(["remote", "get-url", "origin"], at: root)
+        return LocalRepository(root: root, commonDir: common,
+                               remote: origin.status == 0 ? GitRemote(origin.output.trimmingCharacters(in: .newlines)) : nil,
+                               remoteCount: remotes.output.split(separator: "\n").count)
+    }
+
+    public func initialize(at directory: URL) throws {
+        guard try run(["init", "--quiet"], at: directory).status == 0 else {
+            throw BranchLinkError.git("Could not initialize Git in the data directory.")
+        }
+    }
+
+    public func currentBranch(in repo: LocalRepository) throws -> String {
+        let result = try run(["symbolic-ref", "--quiet", "--short", "HEAD"], at: repo.root)
+        guard result.status == 0 else {
+            throw BranchLinkError.input("HEAD is detached. Specify a branch or create one.")
+        }
+        return result.output.trimmingCharacters(in: .newlines)
+    }
+
+    public func branches(in repo: LocalRepository) throws -> Set<String> {
+        let result = try run(["for-each-ref", "--format=%(refname:lstrip=2)", "refs/heads/"], at: repo.root)
+        guard result.status == 0 else { throw BranchLinkError.git("Could not list local branches.") }
+        return Set(result.output.split(separator: "\n").map(String.init))
+    }
+
+    public func validBranch(_ name: String, in repo: LocalRepository) throws -> Bool {
+        guard !name.isEmpty, !name.hasPrefix("-"), !name.utf8.contains(0), !name.contains("@{") else { return false }
+        let result = try run(["check-ref-format", "--branch", name], at: repo.root)
+        return result.status == 0 && result.output.trimmingCharacters(in: .newlines) == name
+    }
+
+    public func validateBranch(_ name: String, in repo: LocalRepository) throws {
+        guard try validBranch(name, in: repo) else { throw BranchLinkError.input("Invalid Git branch name.") }
+    }
+
+    func available(_ name: String, among branches: Set<String>) -> Bool {
+        !branches.contains { $0 == name || $0.hasPrefix(name + "/") || name.hasPrefix($0 + "/") }
+    }
+
+    public func commit(_ ref: String, in repo: LocalRepository) throws -> String {
+        guard !ref.isEmpty, !ref.utf8.contains(0) else { throw BranchLinkError.input("Invalid base ref.") }
+        let result = try run(["rev-parse", "--verify", "--end-of-options", ref + "^{commit}"], at: repo.root)
+        guard result.status == 0 else { throw BranchLinkError.missing("The specified Git ref does not identify a commit.") }
+        return result.output.trimmed
+    }
+
+    func isAncestor(_ old: String, of new: String, in repo: LocalRepository) throws -> Bool {
+        guard old.allSatisfy(\.isHexDigit), new.allSatisfy(\.isHexDigit) else { return false }
+        return try run(["merge-base", "--is-ancestor", old, new], at: repo.root).status == 0
+    }
+
+    func creation(of branch: String, in repo: LocalRepository) throws -> String? {
+        let result = try run(["reflog", "show", "--date=raw", "--format=%H%x00%gD%x00%gs", "refs/heads/" + branch], at: repo.root)
+        guard result.status == 0, let oldest = result.output.split(separator: "\n").last else { return nil }
+        let parts = oldest.split(separator: "\0", maxSplits: 2)
+        guard parts.count == 3, parts[2].lowercased().hasPrefix("branch: created from "),
+              let selector = parts[1].range(of: "@{", options: .backwards) else { return nil }
+        // Hash the reflog entry so free-form reflog messages never enter shared metadata.
+        return digest(String(parts[0]) + parts[1][selector.lowerBound...])
+    }
+
+    func checkedOutElsewhere(_ name: String, in repo: LocalRepository) throws -> URL? {
+        let result = try run(["worktree", "list", "--porcelain", "-z"], at: repo.root)
+        guard result.status == 0 else { throw BranchLinkError.git("Could not inspect Git worktrees.") }
+        var path: URL?
+        for field in result.output.components(separatedBy: "\0") {
+            if field.hasPrefix("worktree ") {
+                path = localFile(String(field.dropFirst("worktree ".count))).resolvingSymlinksInPath()
+            }
+            if field == "branch refs/heads/" + name, let path, path.path != repo.root.path { return path }
+        }
+        return nil
+    }
+
+    public func validateWorkingTree(in repo: LocalRepository) throws {
+        let result = try run(["status", "--porcelain=v1", "--untracked-files=no"], at: repo.root)
+        guard result.status == 0 else { throw BranchLinkError.git("Could not inspect the working tree.") }
+        let conflicted = try run(["ls-files", "--unmerged", "-z"], at: repo.root)
+        guard conflicted.status == 0, conflicted.stdout.isEmpty else {
+            throw BranchLinkError.git("Resolve the Git merge conflicts before switching.")
+        }
+    }
+
+    public func create(_ name: String, at commit: String, switchTo: Bool, in repo: LocalRepository) throws {
+        try validateBranch(name, in: repo)
+        let result: CommandResult
+        if switchTo {
+            try validateWorkingTree(in: repo)
+            result = try run(["switch", "--no-guess", "--create", name, commit], at: repo.root)
+        } else {
+            result = try run(["branch", "--", name, commit], at: repo.root)
+        }
+        guard result.status == 0 else {
+            if (try? branches(in: repo).contains(name)) == true {
+                throw BranchLinkError(8, "git_create_partial",
+                                      "Git reported a failure and the requested branch now exists.",
+                                      details: ["branch": name, "recovery": "Run git status. Retry link with --branch and without --create if this is the intended branch."])
+            }
+            throw BranchLinkError.git("Git could not create the branch. Check existing refs and uncommitted changes with git status.")
+        }
+    }
+
+    public func switchBranch(_ name: String, in repo: LocalRepository) throws {
+        try validateBranch(name, in: repo)
+        guard try branches(in: repo).contains(name) else { throw BranchLinkError.missing("Local branch does not exist.") }
+        if let path = try checkedOutElsewhere(name, in: repo) {
+            throw BranchLinkError(6, "branch_in_worktree", "The branch is checked out at \(path.path).",
+                                  details: ["worktree": path.path])
+        }
+        try validateWorkingTree(in: repo)
+        let previous = try? currentBranch(in: repo)
+        guard try run(["switch", "--no-guess", "--", name], at: repo.root).status == 0 else {
+            if previous != name, (try? currentBranch(in: repo)) == name {
+                throw BranchLinkError(8, "git_switch_partial", "Git switched branches but reported a failure. Check git status.",
+                                      details: ["branch": name])
+            }
+            throw BranchLinkError.git("Git could not switch branches. Check uncommitted changes with git status.")
+        }
+    }
+}

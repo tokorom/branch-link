@@ -1,3 +1,3 @@
-import Foundation
+import BranchLinkCLI
 
-print("Hello, World!")
+await BranchLinkCommand.runCLI()

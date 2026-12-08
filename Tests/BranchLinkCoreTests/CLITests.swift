@@ -1,0 +1,84 @@
+import Foundation
+import Testing
+
+private final class TestBundleAnchor: NSObject {}
+
+private struct CLIResult {
+    let code: Int32
+    let output: Data
+    let diagnostics: Data
+
+    func object(stderr: Bool = false) throws -> [String: Any] {
+        let data = stderr ? diagnostics : output
+        return try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+    }
+}
+
+@Test func executableHonorsJSONStdinAndNonInteractiveContract() throws {
+    let fixture = try Sandbox()
+    defer { fixture.cleanup() }
+    let home = fixture.root.appending(path: "test-home")
+    try FileManager.default.createDirectory(at: home, withIntermediateDirectories: false)
+    let executable = Bundle(for: TestBundleAnchor.self).bundleURL.deletingLastPathComponent().appending(path: "branchlink")
+    try #require(FileManager.default.isExecutableFile(atPath: executable.path))
+
+    func cli(_ arguments: [String], input: String? = nil) throws -> CLIResult {
+        let process = Process()
+        process.executableURL = executable
+        process.arguments = arguments
+        process.currentDirectoryURL = fixture.repository
+        var environment = ProcessInfo.processInfo.environment
+        environment["CFFIXED_USER_HOME"] = home.path
+        environment["HOME"] = home.path
+        process.environment = environment
+        let stdin = Pipe()
+        let stdout = Pipe()
+        let stderr = Pipe()
+        process.standardInput = stdin
+        process.standardOutput = stdout
+        process.standardError = stderr
+        try process.run()
+        if let input { try stdin.fileHandleForWriting.write(contentsOf: Data(input.utf8)) }
+        try stdin.fileHandleForWriting.close()
+        let output = stdout.fileHandleForReading.readDataToEndOfFile()
+        let diagnostics = stderr.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        return CLIResult(code: process.terminationStatus, output: output, diagnostics: diagnostics)
+    }
+
+    let initialized = try cli(["init", "--data-dir", fixture.data.path, "--json"])
+    #expect(initialized.code == 0)
+    #expect(initialized.diagnostics.isEmpty)
+    try #require(FileManager.default.fileExists(atPath: home.appending(path: "Library/Application Support/BranchLink/config.json").path))
+    let issueURL = "https://github.com/example/app/issues/123"
+    let json = #"{"schemaVersion":1,"url":"https://github.com/example/app/issues/123","title":"Caption bug","body":"外部再生の字幕","comments":[]}"#
+    let arguments = ["link", issueURL, "--source", "manual", "--stdin", "--offline", "--json"]
+    let linked = try cli(arguments, input: json)
+    #expect(linked.code == 0)
+    #expect(linked.diagnostics.isEmpty)
+    let result = try linked.object()
+    #expect(result["schemaVersion"] as? Int == 1)
+    #expect(result["ok"] as? Bool == true)
+    #expect(result["branch"] as? String == "main")
+    #expect(result["createdBranch"] as? Bool == false)
+    let search = try cli(["search", "字幕", "--field", "body", "--format", "json"])
+    let matches = try search.object()["result"] as? [[String: Any]]
+    #expect(matches?.first?["branch"] as? String == "main")
+    #expect(search.code == 0 && search.diagnostics.isEmpty)
+    let missing = try cli(["search", "not-found", "--format=json", "--offline"])
+    #expect(try (missing.object()["result"] as? [String]) == [])
+    #expect(missing.code == 0)
+
+    let insufficient = try cli(arguments + ["--create", "--no-ai"], input: json)
+    #expect(insufficient.code == 2 && insufficient.output.isEmpty)
+    #expect(try insufficient.object(stderr: true)["ok"] as? Bool == false)
+    let invalid = try cli(["show", "--json", "--bogus"])
+    #expect(invalid.code == 2 && invalid.output.isEmpty)
+    let error = try invalid.object(stderr: true)["error"] as? [String: String]
+    #expect(error?["code"] == "invalid_input")
+    let unlink = try cli(["unlink", "--all", "--no-interactive", "--json"])
+    #expect(unlink.code == 2 && unlink.output.isEmpty)
+    let confirmed = try cli(["unlink", "--all", "--yes", "--json"])
+    #expect(confirmed.code == 0)
+    #expect(try cli(["show", "--json"]).code == 4)
+}

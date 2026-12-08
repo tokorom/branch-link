@@ -10,29 +10,44 @@
       "Base",
     ],
   },
+  "packages": [
+    {
+      "kind": "local",
+      "path": ".",
+    },
+  ],
   "files": [
-    { "kind": "folder", "path": "CLI", "target-membership": [ "MyTool" ] },
+    { "kind": "folder", "path": "CLI", "target-membership": [ "branchlink" ] },
     {
       "kind": "group",
       "name": "Products",
       "children": [
-        { "path": "<PRODUCTS>/MyTool", "id": "000000000000000000000120", "type": "compiled.mach-o.executable", "index": false },
+        { "path": "<PRODUCTS>/branchlink", "id": "000000000000000000000120", "type": "compiled.mach-o.executable", "index": false },
+        { "path": "<PRODUCTS>/BranchLinkCoreTests.xctest", "id": "F36D919130C80F6B00FFFFFF", "type": "wrapper.cfbundle", "index": false },
       ],
     },
+    { "kind": "folder", "path": "Tests/BranchLinkCoreTests", "target-membership": [ "BranchLinkCoreTests" ] },
   ],
   "targets": [
     {
-      "name": "MyTool",
+      "name": "branchlink",
       "id": "000000000000000100000000",
-      "product": "Products/MyTool",
+      "product": "Products/branchlink",
       "product-type": "tool",
       "build-phases": [
         "compile-sources",
         "frameworks",
       ],
+      "package-product-members": [
+        {
+          "package": ".",
+          "product-name": "BranchLinkCLI",
+          "build-phase": { "build-phase": "frameworks" },
+        },
+      ],
       "build-settings": {
+        "CODE_SIGN_IDENTITY": "-",
         "CODE_SIGN_STYLE": "Automatic",
-        "DEVELOPMENT_TEAM": "CAUSGGZ7ZP",
         "MACOSX_DEPLOYMENT_TARGET": "26.3",
         "PRODUCT_NAME": "$(TARGET_NAME)",
         "SDKROOT": "auto",
@@ -40,6 +55,30 @@
         "SWIFT_APPROACHABLE_CONCURRENCY": "YES",
         "SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY": "YES",
         "SWIFT_VERSION": "5.0",
+      },
+    }, {
+      "name": "BranchLinkCoreTests",
+      "id": "F36D919030C80F6B00FFFFFF",
+      "product": "Products/BranchLinkCoreTests.xctest",
+      "product-type": "bundle.unit-test",
+      "build-phases": [
+        "compile-sources",
+        "frameworks",
+      ],
+      "package-product-members": [
+        {
+          "package": ".",
+          "product-name": "BranchLinkCore",
+          "build-phase": { "build-phase": "frameworks" },
+        },
+      ],
+      "build-settings": {
+        "CODE_SIGN_IDENTITY": "-",
+        "GENERATE_INFOPLIST_FILE": "YES",
+        "MACOSX_DEPLOYMENT_TARGET": "26.3",
+        "PRODUCT_BUNDLE_IDENTIFIER": "org.branchlink.CoreTests",
+        "PRODUCT_NAME": "$(TARGET_NAME)",
+        "SWIFT_VERSION": "6.0",
       },
     },
   ],
