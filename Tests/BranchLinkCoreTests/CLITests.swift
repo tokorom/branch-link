@@ -76,9 +76,20 @@ private struct CLIResult {
     #expect(invalid.code == 2 && invalid.output.isEmpty)
     let error = try invalid.object(stderr: true)["error"] as? [String: String]
     #expect(error?["code"] == "invalid_input")
+    let secondIssueURL = "https://app.asana.com/0/123/456"
+    let secondIssueJSON = #"{"schemaVersion":1,"url":"https://app.asana.com/0/123/456","title":"Second issue","body":"Another issue"}"#
+    let secondIssue = try cli([
+        "link", secondIssueURL, "--source", "manual", "--stdin", "--offline", "--json",
+    ], input: secondIssueJSON)
+    try #require(secondIssue.code == 0)
+    let ambiguousCopy = try cli(["copy", "--branch", "main", "--offline", "--json"])
+    #expect(ambiguousCopy.code == 2 && ambiguousCopy.output.isEmpty)
+    let copyError = try ambiguousCopy.object(stderr: true)["error"] as? [String: String]
+    #expect(copyError?["message"] == "More than one result matched. Supply an explicit selection.")
     let unlink = try cli(["unlink", "--all", "--no-interactive", "--json"])
     #expect(unlink.code == 2 && unlink.output.isEmpty)
     let confirmed = try cli(["unlink", "--all", "--yes", "--json"])
     #expect(confirmed.code == 0)
     #expect(try cli(["show", "--json"]).code == 4)
+    #expect(try cli(["copy", "--all", "--json"]).code == 4)
 }

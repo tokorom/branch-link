@@ -59,10 +59,7 @@ struct Show: ParsableCommand {
 
 struct Open: ParsableCommand {
     static let configuration = CommandConfiguration(abstract: "Open issue URLs or their saved Markdown, or copy the URLs.")
-    @OptionGroup var scope: ScopeOptions
-    @OptionGroup var target: BranchOptions
-    @OptionGroup var terminal: TerminalOptions
-    @Flag(help: "Use all issues on the branch.") var all = false
+    @OptionGroup var options: IssueAccessOptions
     @Flag(help: "Copy URLs to the clipboard.") var copy = false
     @Flag(help: "Open saved Markdown files.") var local = false
     @Flag(help: "Allow only local or clipboard operations.") var offline = false
@@ -73,12 +70,41 @@ struct Open: ParsableCommand {
     }
 
     func run() throws {
-        let console = terminal.console(command: "open")
+        if copy {
+            try options.run(.copyURLs, command: "open")
+        } else {
+            try options.run(local ? .openMarkdown : .openURLs, command: "open")
+        }
+    }
+}
+
+struct Copy: ParsableCommand {
+    static let configuration = CommandConfiguration(abstract: "Copy linked issue URLs to the clipboard.")
+    @OptionGroup var options: IssueAccessOptions
+    @Flag(help: "Use only locally saved issue data.") var offline = false
+
+    func run() throws {
+        try options.run(.copyURLs, command: "copy")
+    }
+}
+
+struct IssueAccessOptions: ParsableArguments, Sendable {
+    enum Action { case openURLs, openMarkdown, copyURLs }
+
+    @OptionGroup var scope: ScopeOptions
+    @OptionGroup var target: BranchOptions
+    @OptionGroup var terminal: TerminalOptions
+    @Flag(help: "Use all issues on the branch.") var all = false
+
+    func run(_ action: Action, command: String) throws {
+        let console = terminal.console(command: command)
         let app = BranchLink()
         let saved = try app.savedIssues(scope: scope.scope, branch: target.branch).issues
         let selected = all ? saved : [try console.choose(saved, label: "Choose an issue: ", name: { $0.issue.title })]
-        let values = selected.map { local ? $0.path : $0.issue.url.absoluteString }
-        if copy {
+        let values = selected.map { action == .openMarkdown ? $0.path : $0.issue.url.absoluteString }
+        let output = values.joined(separator: "\n")
+        switch action {
+        case .copyURLs:
             let process = Process()
             process.executableURL = URL(filePath: "/usr/bin/pbcopy")
             let pipe = Pipe()
@@ -86,15 +112,15 @@ struct Open: ParsableCommand {
             process.standardOutput = FileHandle.nullDevice
             process.standardError = FileHandle.nullDevice
             try process.run()
-            try pipe.fileHandleForWriting.write(contentsOf: Data(values.joined(separator: "\n").utf8))
+            try pipe.fileHandleForWriting.write(contentsOf: Data(output.utf8))
             try pipe.fileHandleForWriting.close()
             process.waitUntilExit()
             guard process.terminationStatus == 0 else { throw BranchLinkError(1, "clipboard_error", "Could not copy issue URLs.") }
-        } else {
+        case .openURLs, .openMarkdown:
             let result = try app.commands.run("/usr/bin/open", values, in: nil, environment: [:], interactive: false)
             guard result.status == 0 else { throw BranchLinkError(1, "open_failed", "Could not open the selected issues.") }
         }
-        try console.show(values, text: values.joined(separator: "\n"))
+        try console.show(values, text: output)
     }
 }
 
