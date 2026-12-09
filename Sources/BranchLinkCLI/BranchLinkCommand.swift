@@ -174,12 +174,13 @@ struct Console: Sendable {
         return value.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    func choose<T>(_ choices: [T], label: String, name: (T) -> String) throws -> T {
+    func choose<T>(_ choices: [T], label: String, defaultChoice: T? = nil, name: (T) -> String) throws -> T {
         guard !choices.isEmpty else { throw BranchLinkError.missing("There are no choices for this operation.") }
         if choices.count == 1 { return choices[0] }
         guard interactive else { throw BranchLinkError.input("More than one result matched. Supply an explicit selection.") }
         for (index, choice) in choices.enumerated() { diagnostic("\(index + 1). \(name(choice))") }
         let response = try prompt(label)
+        if response.isEmpty, let defaultChoice { return defaultChoice }
         guard let selected = Int(response), (1...choices.count).contains(selected) else {
             throw BranchLinkError.input("Enter a number from the list.")
         }

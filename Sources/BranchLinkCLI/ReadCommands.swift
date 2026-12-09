@@ -42,20 +42,22 @@ struct Show: ParsableCommand {
             if !comments { saved.issue.comments = nil }
             return saved
         }
-        let text = issues.map { saved in
-            let issue = saved.issue
-            let heading = format == .markdown ? "# " : ""
-            var sections = [heading + issue.title, issue.url.absoluteString, issue.body]
-            if comments {
-                sections.append("## コメント\n\n" + (issue.comments?.joined(separator: "\n\n") ?? "未取得。"))
-            }
-            if !issue.notes.isEmpty { sections.append("## 開発メモ\n\n" + issue.notes) }
-            return sections.joined(separator: "\n\n")
-        }.joined(separator: "\n\n---\n\n")
+        let text = issues.map { issueText($0.issue, markdown: format == .markdown, comments: comments) }
+            .joined(separator: "\n\n---\n\n")
         try console.show(IssueView(branch: result.branch, issues: issues), text: text)
     }
 
     private struct IssueView: Encodable { let branch: String; let issues: [SavedIssue] }
+}
+
+private func issueText(_ issue: IssueSnapshot, markdown: Bool = false, comments: Bool = false) -> String {
+    let heading = markdown ? "# " : ""
+    var sections = [heading + issue.title, issue.url.absoluteString, issue.body]
+    if comments {
+        sections.append("## コメント\n\n" + (issue.comments?.joined(separator: "\n\n") ?? "未取得。"))
+    }
+    if !issue.notes.isEmpty { sections.append("## 開発メモ\n\n" + issue.notes) }
+    return sections.joined(separator: "\n\n")
 }
 
 struct Open: ParsableCommand {
@@ -103,6 +105,10 @@ struct IssueAccessOptions: ParsableArguments, Sendable {
         let saved = try app.savedIssues(scope: scope.scope, branch: target.branch).issues
         let selected = all ? saved : [try console.choose(saved, label: "Choose an issue: ", name: { $0.issue.title })]
         let values = selected.map { action == .openMarkdown ? $0.path : $0.issue.url.absoluteString }
+        try Self.access(action, values: values, app: app, console: console)
+    }
+
+    static func access(_ action: Action, values: [String], app: BranchLink, console: Console) throws {
         let output = values.joined(separator: "\n")
         switch action {
         case .copyURLs:
@@ -152,7 +158,7 @@ struct CollectionOptions: ParsableArguments, Sendable {
 
 struct Search: ParsableCommand {
     static let configuration = CommandConfiguration(
-        abstract: "Search locally saved issues and branch names, then optionally switch to a matching branch."
+        abstract: "Search saved issues and branch names, then choose an action for a matching result."
     )
     @Argument(help: "Search terms, a regular expression, or the initial query for --fzf.") var query: String?
     @OptionGroup var options: CollectionOptions
@@ -197,17 +203,46 @@ struct Search: ParsableCommand {
             results = try app.linkedIssues(selection, query: query)
         }
         try console.show(results, text: issueRows(results))
-        guard console.interactive, !selection.allRepositories else { return }
+        guard console.interactive, !results.isEmpty else { return }
 
-        var seen: Set<String> = []
-        let candidates = results.compactMap { row in
-            row.state == .active && seen.insert(row.branch).inserted ? row.branch : nil
+        let selected = try console.choose(results, label: "Choose a search result: ") { row in
+            "\(row.repositoryId) / \(row.branch) — \(row.title) (\(row.url.absoluteString))"
         }
-        guard !candidates.isEmpty else { return }
-        let branch = try console.choose(candidates, label: "Choose a branch: ", name: { $0 })
-        guard try console.askConfirmation("Switch to \(branch)?", defaultYes: true) else { return }
-        try app.switchBranch(scope: selection.scope, branch: branch)
-        console.diagnostic("Switched to \(branch).")
+        try runAction(for: selected, selection: selection, app: app, console: console)
+    }
+
+    private enum Action: String {
+        case switchBranch = "Switch to branch"
+        case showIssue = "Show saved issue"
+        case copyURL = "Copy issue URL"
+        case openIssue = "Open issue in browser"
+        case cancel = "Cancel"
+    }
+
+    private func runAction(for result: LinkedIssue, selection: Selection, app: BranchLink, console: Console) throws {
+        let canSwitch = result.state == .active && !selection.allRepositories
+        var actions: [Action] = [.showIssue, .copyURL, .openIssue, .cancel]
+        if canSwitch {
+            actions.insert(.switchBranch, at: 0)
+        }
+        let prompt = canSwitch ? "Choose an action (Return to switch): " : "Choose an action (Return to cancel): "
+        let action = try console.choose(actions, label: prompt, defaultChoice: canSwitch ? .switchBranch : .cancel) {
+            $0 == .switchBranch ? "Switch to \(result.branch)" : $0.rawValue
+        }
+        switch action {
+        case .switchBranch:
+            try app.switchBranch(scope: selection.scope, branch: result.branch)
+            console.diagnostic("Switched to \(result.branch).")
+        case .showIssue:
+            let issue = try app.savedIssue(for: result, scope: selection.scope)
+            try console.show(issue, text: issueText(issue))
+        case .copyURL:
+            try IssueAccessOptions.access(.copyURLs, values: [result.url.absoluteString], app: app, console: console)
+        case .openIssue:
+            try IssueAccessOptions.access(.openURLs, values: [result.url.absoluteString], app: app, console: console)
+        case .cancel:
+            return
+        }
     }
 
     private func fzfExecutable() -> URL? {
