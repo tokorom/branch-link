@@ -95,6 +95,13 @@ private struct IssueMatcher {
 }
 
 extension BranchLink {
+    package func savedIssue(for result: LinkedIssue, scope: Scope) throws -> IssueSnapshot {
+        let reference = try IssueReference(result.url.absoluteString)
+        return try access(store(scope)) { store in
+            try store.requiredIssue(result.repositoryId, reference.key)
+        }
+    }
+
     package func savedIssues(scope: Scope, branch: String?) throws -> (branch: String, issues: [SavedIssue]) {
         let localSettings = try registry.load()
         let store = try store(scope)
