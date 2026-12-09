@@ -8,7 +8,7 @@ public struct BranchLinkCommand: AsyncParsableCommand {
         commandName: "branchlink",
         abstract: "Link Git branches to GitHub issues and Asana tasks.",
         version: "0.1.0",
-        subcommands: [Initialize.self, Link.self, Unlink.self, Show.self, Open.self, Copy.self,
+        subcommands: [Link.self, Unlink.self, Show.self, Open.self, Copy.self,
                       Search.self, List.self, Switch.self, Sync.self, Edit.self,
                       Repositories.self, Config.self, Auth.self]
     )

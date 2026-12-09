@@ -1,7 +1,10 @@
 import Foundation
 
 public enum Settings {
+    static let defaultDataDirectory = "~/.branchlink"
+
     public static let defaults: [String: String] = [
+        "storage.path": defaultDataDirectory,
         "branch.base": "HEAD",
         "branch.language": "en",
         "branch.maxLength": "60",

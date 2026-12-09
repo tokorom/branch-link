@@ -42,41 +42,20 @@ package struct BranchLink: Sendable {
         self.clock = clock
     }
 
-    package func initialize(path: String, git initializeGit: Bool) throws -> String {
-        let root = localFile(path, relativeTo: cwd).resolvingSymlinksInPath()
-        let store = IssueStore(files: FileStore(root: root, git: git))
-        try store.files.access(create: true) {
-            try store.initialize()
-            if initializeGit {
-                do {
-                    try git.initialize(at: root)
-                } catch {
-                    throw BranchLinkError(8, "init_partial", "The data directory is initialized but Git initialization failed.",
-                                          details: ["path": root.path, "recovery": "Resolve the Git error and retry init for the same path."])
-                }
-            }
-        }
-        do {
-            try registry.change { $0.settings["storage.path"] = root.path }
-        } catch {
-            throw BranchLinkError(8, "init_partial", "The data directory is initialized but its path could not be saved.",
-                                  details: ["path": root.path, "recovery": "Retry init for the same path, or use --data-dir to use it directly."])
-        }
-        return root.path
-    }
-
     func store(_ scope: Scope, recover: Bool = true) throws -> IssueStore {
-        guard let path = try scope.dataDirectory ?? registry.load(recover: recover).settings["storage.path"] else {
-            throw BranchLinkError.input("Set a data directory with branchlink init or --data-dir.")
-        }
+        let path = try scope.dataDirectory ?? registry.load(recover: recover).settings["storage.path"] ?? Settings.defaultDataDirectory
         let root = localFile(path, relativeTo: cwd).resolvingSymlinksInPath()
         return IssueStore(files: FileStore(root: root, git: git))
     }
 
-    func access<T>(_ store: IssueStore, recover: Bool = true, _ action: () throws -> T) throws -> T {
-        try store.files.access(recover: recover) {
+    func access<T>(_ store: IssueStore, create: Bool = false, recover: Bool = true,
+                   _ action: (IssueStore) throws -> T) throws -> T {
+        try store.files.access(create: create, recover: recover, whenMissing: { root in
+            // Keep reads empty even if another process creates the directory before the action completes.
+            try action(IssueStore(files: FileStore(root: root, emptySnapshot: true)))
+        }) {
             try store.validate()
-            return try action()
+            return try action(store)
         }
     }
 
@@ -160,7 +139,7 @@ package struct BranchLink: Sendable {
     package func addRepository(path: String, scope: Scope, confirm: (String) throws -> Void) throws -> RepositoryView {
         let store = try store(scope)
         let localSettings = try registry.load()
-        let context = try access(store) {
+        let context = try access(store) { store in
             if let id = scope.repository {
                 guard let record = try store.repository(id) else { throw BranchLinkError.missing("The repository ID is not stored.") }
                 let repo = try git.repository(at: localFile(path, relativeTo: cwd))
@@ -176,7 +155,7 @@ package struct BranchLink: Sendable {
         }
         if let change = context.pendingChange { try confirm(change) }
         let repo = try requireLocal(context)
-        let record = try access(store) {
+        let record = try access(store, create: true) { store in
             let latest = try registry.load()
             var record = context.record
             if scope.repository == nil, repo.remote == nil, context.pendingChange == nil,
@@ -188,7 +167,7 @@ package struct BranchLink: Sendable {
             if let persisted = try store.repository(record.id) {
                 record = persisted
             } else {
-                try store.files.commit([store.repositoryPath(record.id): FileStore.jsonData(record)])
+                try store.files.commit(store.prepare([store.repositoryPath(record.id): FileStore.jsonData(record)]))
             }
             try register(repo, as: record.id)
             return record
@@ -198,14 +177,14 @@ package struct BranchLink: Sendable {
 
     package func repositories(scope: Scope) throws -> [RepositoryView] {
         let store = try store(scope)
-        let records = try access(store) { try store.repositories() }
+        let records = try access(store) { try $0.repositories() }
         return try records.map { try repositoryView($0, local: nil) }
     }
 
     package func repository(scope: Scope) throws -> RepositoryView {
         let store = try store(scope)
         let settings = try registry.load()
-        let context = try access(store) { try resolve(scope.repository, store: store, localSettings: settings) }
+        let context = try access(store) { try resolve(scope.repository, store: $0, localSettings: settings) }
         return try repositoryView(context.record, local: context.local)
     }
 
@@ -217,7 +196,7 @@ package struct BranchLink: Sendable {
     package func locateRepository(id: String, scope: Scope) throws -> String {
         let store = try store(scope)
         let settings = try registry.load()
-        return try access(store) {
+        return try access(store) { store in
             guard let record = try store.repository(id) else { throw BranchLinkError.missing("The repository ID is not stored.") }
             guard let repo = try checkout(for: record, registry: settings, requireUnique: true) else {
                 throw BranchLinkError.missing("No available local clone for this repository ID.")
@@ -240,21 +219,19 @@ package struct BranchLink: Sendable {
     package func settings(scope: Scope, globalOnly: Bool, localOnly: Bool = false) throws -> [String: String] {
         let settings = try registry.load()
         var record: RepositoryRecord?
+        let path = scope.dataDirectory ?? settings.settings["storage.path"] ?? Settings.defaultDataDirectory
+        let root = localFile(path, relativeTo: cwd).resolvingSymlinksInPath()
         if !globalOnly {
-            if localOnly || scope.repository != nil || scope.dataDirectory != nil || settings.settings["storage.path"] != nil {
-                let store = try store(scope)
-                let manifest = store.files.root.appending(path: "manifest.json")
-                if localOnly || scope.repository != nil || FileManager.default.fileExists(atPath: manifest.path) {
-                    record = try access(store) {
-                        do { return try resolve(scope.repository, store: store, localSettings: settings).record }
-                        catch let error as BranchLinkError where error.exitCode == 4 && scope.repository == nil && !localOnly { return nil }
-                    }
-                }
+            let store = IssueStore(files: FileStore(root: root, git: git))
+            record = try access(store) { store in
+                if !localOnly && scope.repository == nil && store.files.emptySnapshot { return nil }
+                do { return try resolve(scope.repository, store: store, localSettings: settings).record }
+                catch let error as BranchLinkError where error.exitCode == 4 && scope.repository == nil && !localOnly { return nil }
             }
         }
         if localOnly { return record?.settings ?? [:] }
         var effective = effectiveSettings(settings, record: record)
-        if let directory = scope.dataDirectory { effective["storage.path"] = localFile(directory, relativeTo: cwd).path }
+        effective["storage.path"] = root.path
         return effective
     }
 
@@ -267,11 +244,11 @@ package struct BranchLink: Sendable {
         }
         let store = try store(scope)
         let settings = try registry.load()
-        try access(store) {
+        try access(store, create: true) { store in
             let context = try resolve(scope.repository, store: store, localSettings: settings)
             var record = try store.repository(context.record.id) ?? context.record
             record.settings[key] = value
-            try store.files.commit([store.repositoryPath(record.id): FileStore.jsonData(record)])
+            try store.files.commit(store.prepare([store.repositoryPath(record.id): FileStore.jsonData(record)]))
         }
     }
 

@@ -2,21 +2,6 @@ import ArgumentParser
 import BranchLinkCore
 import Foundation
 
-struct Initialize: ParsableCommand {
-    static let configuration = CommandConfiguration(commandName: "init", abstract: "Initialize or reuse a BranchLink data directory.")
-    @OptionGroup var data: DataOptions
-    @OptionGroup var terminal: TerminalOptions
-    @Flag(help: "Initialize a Git repository in the data directory.") var git = false
-
-    func run() throws {
-        let console = terminal.console(command: "init")
-        let path = try data.dataDir ?? console.prompt("Data directory: ")
-        guard !path.isEmpty else { throw BranchLinkError.input("Specify a data directory with --data-dir.") }
-        let saved = try BranchLink().initialize(path: path, git: git)
-        try console.show(["dataDirectory": saved], text: saved)
-    }
-}
-
 struct Link: AsyncParsableCommand {
     static let configuration = CommandConfiguration(abstract: "Save an issue and link it to an existing or new branch.")
     @Argument(help: "GitHub issue or Asana task HTTPS URL.") var url: String

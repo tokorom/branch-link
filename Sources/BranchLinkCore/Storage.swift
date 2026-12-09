@@ -4,17 +4,25 @@ import Foundation
 struct FileStore: Sendable {
     let root: URL
     var git: GitClient? = nil
+    var emptySnapshot = false
     var beforeWrite: (@Sendable (String) throws -> Void)? = nil
     private static let journalName = ".branchlink-transaction.json"
 
-    func access<T>(create: Bool = false, recover: Bool = true, _ action: () throws -> T) throws -> T {
+    func access<T>(
+        create: Bool = false, recover: Bool = true,
+        whenMissing: (URL) throws -> T = { throw BranchLinkError.storage("Storage directory does not exist at \($0.path).") },
+        _ action: () throws -> T
+    ) throws -> T {
         do {
             if create {
                 try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true,
                                                         attributes: [.posixPermissions: 0o700])
             }
             let fd = Darwin.open(root.path, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
-            guard fd >= 0 else { throw BranchLinkError.storage("Cannot open the storage directory at \(root.path). Run init first.") }
+            guard fd >= 0 else {
+                if !create, errno == ENOENT { return try whenMissing(root) }
+                throw BranchLinkError.storage("Cannot open the storage directory at \(root.path).")
+            }
             defer { Darwin.close(fd) }
             guard flock(fd, LOCK_EX) == 0 else { throw BranchLinkError.storage("Cannot lock the storage directory.") }
             defer { flock(fd, LOCK_UN) }
@@ -52,6 +60,7 @@ struct FileStore: Sendable {
     }
 
     func read(_ relative: String) throws -> Data? {
+        if emptySnapshot { return nil }
         let url = try file(relative)
         var info = stat()
         guard lstat(url.path, &info) == 0 else {
@@ -76,6 +85,7 @@ struct FileStore: Sendable {
     }
 
     func children(_ directory: String) throws -> [String] {
+        if emptySnapshot { return [] }
         let url = try file(directory)
         var isDirectory: ObjCBool = false
         guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory) else { return [] }
@@ -119,6 +129,7 @@ struct FileStore: Sendable {
 
     func commit(_ writes: [Write]) throws {
         guard !writes.isEmpty else { return }
+        guard !emptySnapshot else { throw BranchLinkError.storage("Cannot write without opening the storage directory.") }
         do {
             try verify(writes)
             try atomicWrite(try WireJSON.encoder().encode(Journal(schemaVersion: 1, writes: writes)), to: Self.journalName)
@@ -200,18 +211,16 @@ struct IssueStore: Sendable {
     }
 
     func validate() throws {
-        guard let manifest = try files.json(SchemaVersion.self, at: "manifest.json") else {
-            throw BranchLinkError.input("The data directory is not initialized. Run branchlink init.")
-        }
+        guard let manifest = try files.json(SchemaVersion.self, at: "manifest.json") else { return }
         guard manifest.schemaVersion == 1 else { throw BranchLinkError.storage("Unsupported data directory schema version.") }
     }
 
-    func initialize() throws {
-        if try files.read("manifest.json") != nil {
-            try validate()
-        } else {
-            try files.commit(["manifest.json": FileStore.jsonData(SchemaVersion(schemaVersion: 1))])
+    func prepare(_ changes: [String: Data]) throws -> [FileStore.Write] {
+        var changes = changes
+        if try files.read("manifest.json") == nil {
+            changes["manifest.json"] = try FileStore.jsonData(SchemaVersion(schemaVersion: 1))
         }
+        return try files.prepare(changes)
     }
 
     func repositoryPath(_ id: String) -> String { Self.directory(id) + "/repository.json" }
