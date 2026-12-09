@@ -81,8 +81,8 @@ struct Link: AsyncParsableCommand {
             console.diagnostic("1. Create a branch")
             if let current { console.diagnostic("2. Link the current branch (\(current))") }
             if !branches.isEmpty { console.diagnostic("3. Link an existing branch") }
-            switch try console.prompt("Choose an operation: ") {
-            case "1": return .create(nil)
+            switch try console.prompt("Choose an operation [1]: ") {
+            case "", "1": return .create(nil)
             case "2" where current != nil: return .current
             case "3" where !branches.isEmpty:
                 return .existing(try console.choose(branches, label: "Choose a branch: ", name: { $0 }))
@@ -92,9 +92,10 @@ struct Link: AsyncParsableCommand {
             if automatically, let name = names.first { return name }
             guard console.interactive else { throw BranchLinkError.input("No usable generated name. Supply --branch with an explicit name.") }
             for (index, name) in names.enumerated() { console.diagnostic("\(index + 1). \(name)") }
-            let label = names.isEmpty ? "Enter a branch name: " : "Choose a number or enter a branch name: "
+            let label = names.isEmpty ? "Enter a branch name: " : "Choose a number or enter a branch name [1]: "
             let choice = try console.prompt(label)
-            if let index = Int(choice), names.indices.contains(index - 1) {
+            if choice.isEmpty, let first = names.first { return first }
+            if let index = Int(choice), index > 0, index <= names.count {
                 let candidate = names[index - 1]
                 let edited = try console.prompt("Edit the name or press Return to use \(candidate): ")
                 return edited.isEmpty ? candidate : edited
