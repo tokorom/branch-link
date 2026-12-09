@@ -92,10 +92,12 @@ struct Link: AsyncParsableCommand {
             if automatically, let name = names.first { return name }
             guard console.interactive else { throw BranchLinkError.input("No usable generated name. Supply --branch with an explicit name.") }
             for (index, name) in names.enumerated() { console.diagnostic("\(index + 1). \(name)") }
-            let label = names.isEmpty ? "Enter a branch name: " : "Choose a number or enter a branch name [1]: "
+            let label = names.isEmpty
+                ? "Enter a branch name: "
+                : "Choose a number or enter a branch name (Return to edit candidate 1): "
             let choice = try console.prompt(label)
-            if choice.isEmpty, let first = names.first { return first }
-            if let index = Int(choice), index > 0, index <= names.count {
+            let selection = choice.isEmpty ? 1 : Int(choice)
+            if let index = selection, index > 0, index <= names.count {
                 let candidate = names[index - 1]
                 return try console.prompt("Edit the name or press Return to use: ", initialValue: candidate)
             }
