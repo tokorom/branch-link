@@ -22,7 +22,7 @@ private struct CLIResult {
     let executable = Bundle(for: TestBundleAnchor.self).bundleURL.deletingLastPathComponent().appending(path: "branchlink")
     try #require(FileManager.default.isExecutableFile(atPath: executable.path))
 
-    func cli(_ arguments: [String], input: String? = nil) throws -> CLIResult {
+    func cli(_ arguments: [String], input: String? = nil, path: String? = nil) throws -> CLIResult {
         let process = Process()
         process.executableURL = executable
         process.arguments = arguments
@@ -30,6 +30,7 @@ private struct CLIResult {
         var environment = ProcessInfo.processInfo.environment
         environment["CFFIXED_USER_HOME"] = home.path
         environment["HOME"] = home.path
+        if let path { environment["PATH"] = path }
         process.environment = environment
         let stdin = Pipe()
         let stdout = Pipe()
@@ -78,6 +79,21 @@ private struct CLIResult {
     let missing = try cli(["search", "not-found", "--format=json", "--offline"])
     #expect(try (missing.object()["result"] as? [String]) == [])
     #expect(missing.code == 0)
+
+    let list = try cli(["list", "--json"])
+    let listRows = try list.object()["result"] as? [[String: Any]]
+    let verboseList = try cli(["list", "--verbose", "--json"])
+    let verboseRows = try verboseList.object()["result"] as? [[String: Any]]
+    #expect(listRows?.first?["body"] == nil)
+    #expect(verboseRows?.first?["body"] as? String == "外部再生の字幕")
+    let verboseText = try cli(["list", "--verbose"])
+    #expect(String(decoding: verboseText.output, as: UTF8.self).contains("\t外部再生の字幕\n"))
+    let missingFZF = try cli(["search", "--fzf"], path: home.path)
+    #expect(missingFZF.code == 0 && missingFZF.output.isEmpty)
+    #expect(String(decoding: missingFZF.diagnostics, as: UTF8.self).contains("warning: fzf was not found on PATH"))
+    #expect(try cli(["search", "--fzf", "--json"]).code == 2)
+    #expect(try cli(["search", "--fzf", "--no-interactive"]).code == 2)
+    #expect(try cli(["search"]).code == 2)
 
     let configured = try cli(["config", "--data-dir", "../data", "--json"])
     #expect(configured.code == 0 && configured.diagnostics.isEmpty)

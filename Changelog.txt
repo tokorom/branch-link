@@ -1,3 +1,4 @@
-search後にユーザーにswitchするかを聞いてyesならそのままswitchしたい
+search --fzfでfzfを使った絞り込みをするようにしたい
 
-https://github.com/tokorom/branch-link/issues/5
+https://github.com/tokorom/branch-link/issues/15
+

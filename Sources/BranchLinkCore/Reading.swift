@@ -21,6 +21,7 @@ package struct LinkedIssue: Encodable, Sendable {
     package let createdAt: Date
     package let updatedAt: Date
     package var excerpt: String?
+    package let body: String?
 }
 
 package struct Selection: Sendable {
@@ -111,7 +112,7 @@ extension BranchLink {
         }
     }
 
-    package func linkedIssues(_ selection: Selection, query: String? = nil) throws -> [LinkedIssue] {
+    package func linkedIssues(_ selection: Selection, query: String? = nil, includeBody: Bool = false) throws -> [LinkedIssue] {
         guard selection.limit.map({ $0 >= 0 }) ?? true else { throw BranchLinkError.input("Limit must be zero or greater.") }
         let matcher = try query.map { try IssueMatcher($0, regex: selection.regex, any: selection.anyTerm) }
         let settings = try registry.load()
@@ -150,7 +151,8 @@ extension BranchLink {
                         results.append(LinkedIssue(repositoryId: id, branch: branch.name, branchId: branch.id,
                                                    state: state, provider: issue.provider, title: issue.title,
                                                    url: issue.url, status: issue.status, fetchedAt: issue.fetchedAt,
-                                                   createdAt: branch.createdAt, updatedAt: branch.updatedAt, excerpt: excerpt))
+                                                   createdAt: branch.createdAt, updatedAt: branch.updatedAt,
+                                                   excerpt: excerpt, body: includeBody ? issue.body : nil))
                     }
                 }
             }

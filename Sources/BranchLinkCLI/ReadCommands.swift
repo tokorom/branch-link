@@ -1,5 +1,6 @@
 import ArgumentParser
 import BranchLinkCore
+import Darwin
 import Foundation
 
 struct Show: ParsableCommand {
@@ -153,8 +154,9 @@ struct Search: ParsableCommand {
     static let configuration = CommandConfiguration(
         abstract: "Search locally saved issues and branch names, then optionally switch to a matching branch."
     )
-    @Argument(help: "Whitespace-separated search terms or a regular expression.") var query: String
+    @Argument(help: "Search terms, a regular expression, or the initial query for --fzf.") var query: String?
     @OptionGroup var options: CollectionOptions
+    @Flag(help: "Interactively filter the saved links and issue bodies with fzf.") var fzf = false
     @Option(help: "Filter by github or asana.") var provider: Provider?
     @Option(name: .long, help: "Restrict to a field: title, body, comments, branch. Repeat to add fields.") var field: [SearchField] = []
     @Option(help: "Filter by open, closed, or unknown status.") var status: IssueStatus?
@@ -163,6 +165,10 @@ struct Search: ParsableCommand {
 
     func validate() throws {
         if or && regex { throw ValidationError("--or applies to whitespace-separated search terms.") }
+        if !fzf && query == nil { throw ValidationError("Provide a query or use --fzf.") }
+        if fzf && (or || regex || !field.isEmpty) {
+            throw ValidationError("--fzf is incompatible with --field, --or, and --regex.")
+        }
     }
 
     func run() throws {
@@ -174,7 +180,22 @@ struct Search: ParsableCommand {
         selection.anyTerm = or
         selection.regex = regex
         let app = BranchLink()
-        let results = try app.linkedIssues(selection, query: query)
+        let results: [LinkedIssue]
+        if fzf {
+            guard !console.json && !console.noInteractive else {
+                throw BranchLinkError.input("--fzf is incompatible with JSON output and --no-interactive.")
+            }
+            guard let executable = fzfExecutable() else {
+                console.diagnostic("branchlink: warning: fzf was not found on PATH. Install fzf to use --fzf.")
+                return
+            }
+            guard console.interactive else { throw BranchLinkError.input("--fzf requires an interactive terminal.") }
+            let candidates = try app.linkedIssues(selection, includeBody: true)
+            guard let selected = try selectWithFZF(executable, candidates: candidates) else { return }
+            results = [selected]
+        } else {
+            results = try app.linkedIssues(selection, query: query)
+        }
         try console.show(results, text: issueRows(results))
         guard console.interactive, !selection.allRepositories else { return }
 
@@ -187,6 +208,56 @@ struct Search: ParsableCommand {
         guard try console.askConfirmation("Switch to \(branch)?", defaultYes: true) else { return }
         try app.switchBranch(scope: selection.scope, branch: branch)
         console.diagnostic("Switched to \(branch).")
+    }
+
+    private func fzfExecutable() -> URL? {
+        let paths = ProcessInfo.processInfo.environment["PATH", default: ""]
+        let files = FileManager.default
+        let currentDirectory = URL(filePath: files.currentDirectoryPath, directoryHint: .isDirectory)
+        for path in paths.components(separatedBy: ":") {
+            let directory = path.isEmpty ? currentDirectory : URL(filePath: path, directoryHint: .isDirectory, relativeTo: currentDirectory)
+            let executable = directory.appending(path: "fzf")
+            var isDirectory: ObjCBool = false
+            if files.fileExists(atPath: executable.path, isDirectory: &isDirectory),
+               !isDirectory.boolValue, files.isExecutableFile(atPath: executable.path) {
+                return executable
+            }
+        }
+        return nil
+    }
+
+    private func selectWithFZF(_ executable: URL, candidates: [LinkedIssue]) throws -> LinkedIssue? {
+        guard !candidates.isEmpty else { return nil }
+        let input = candidates.enumerated().map { index, row in
+            "\(index)\t" + Console.terminalSafe(issueRow(row, verbose: true)) + "\n"
+        }.joined()
+        var arguments = ["--delimiter=\\t", "--with-nth=2..", "--no-multi"]
+        if let query { arguments.append("--query=" + query) }
+        if options.terminal.noColor { arguments.append("--color=bw") }
+        var environment = ProcessInfo.processInfo.environment
+        // Options such as --print-query and --expect would change the selection output.
+        environment.removeValue(forKey: "FZF_DEFAULT_OPTS")
+        environment.removeValue(forKey: "FZF_DEFAULT_OPTS_FILE")
+
+        let previousInterruptHandler = signal(SIGINT, { _ in })
+        defer { _ = signal(SIGINT, previousInterruptHandler) }
+        let result: CommandResult
+        do {
+            result = try SystemCommands().runForeground(executable, arguments, input: Data(input.utf8), environment: environment)
+        } catch {
+            throw BranchLinkError(1, "fzf_execution_failed", "Could not run fzf.")
+        }
+        if result.status == 1 { return nil }
+        if result.status == 130 { throw CancellationError() }
+        guard result.status == 0 else {
+            throw BranchLinkError(1, "fzf_execution_failed", "fzf exited with status \(result.status).")
+        }
+        let output = String(decoding: result.stdout, as: UTF8.self)
+        guard let delimiter = output.firstIndex(of: "\t"), let index = Int(output[..<delimiter]),
+              candidates.indices.contains(index) else {
+            throw BranchLinkError(1, "fzf_invalid_selection", "Could not read the selection from fzf.")
+        }
+        return candidates[index]
     }
 }
 
@@ -205,18 +276,25 @@ struct List: ParsableCommand {
         var selection = try options.selection()
         if missing { selection.state = .missing }
         selection.sort = sort
-        let results = try BranchLink().linkedIssues(selection)
-        try console.show(results, text: issueRows(results))
+        let verbose = options.terminal.verbose
+        let results = try BranchLink().linkedIssues(selection, includeBody: verbose)
+        try console.show(results, text: issueRows(results, verbose: verbose))
     }
 }
 
-private func issueRows(_ results: [LinkedIssue]) -> String {
-    results.map { row in
-        let date = row.fetchedAt.formatted(.iso8601)
-        let line = "\(row.repositoryId)\t\(row.branch)\t\(row.state.rawValue)\t\(row.title)\t\(row.url.absoluteString)\t\(date)"
-        if let excerpt = row.excerpt { return line + "\t" + excerpt }
-        return line
-    }.joined(separator: "\n")
+private func issueRows(_ results: [LinkedIssue], verbose: Bool = false) -> String {
+    results.map { issueRow($0, verbose: verbose) }.joined(separator: "\n")
+}
+
+private func issueRow(_ row: LinkedIssue, verbose: Bool) -> String {
+    let title = verbose ? row.title.split(whereSeparator: \.isWhitespace).joined(separator: " ") : row.title
+    let date = row.fetchedAt.formatted(.iso8601)
+    let line = "\(row.repositoryId)\t\(row.branch)\t\(row.state.rawValue)\t\(title)\t\(row.url.absoluteString)\t\(date)"
+    if verbose, let body = row.body {
+        return line + "\t" + body.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+    }
+    if let excerpt = row.excerpt { return line + "\t" + excerpt }
+    return line
 }
 
 struct Switch: ParsableCommand {
