@@ -5,6 +5,16 @@ BUILD_ARGS := --scratch-path build
 RELEASE_ARGS := $(BUILD_ARGS) --configuration release
 ARCHIVE := dist/branchlink-macos-$(shell uname -m).tar.gz
 
+changelog := "./Changelog.txt"
+xcconfig := "./Version.xcconfig"
+increment_version_script := "./scripts/increment_version.zsh"
+build_number_key := "APP_BUILD_NUMBER"
+marketing_version_key := "APP_VERSION"
+
+github_release_script := "./scripts/github_release.zsh"
+
+bin_path := "./bin/branchlink"
+
 .PHONY: build install uninstall release test clean
 
 build:
@@ -36,3 +46,17 @@ test:
 
 clean:
 	rm -rf -- build bin dist
+
+bump_version:
+	${EDITOR} $(changelog)
+	git add $(changelog)
+	git commit -m "Update changelog" || true
+	zsh -c "source $(increment_version_script) && increment_marketing_version $(xcconfig) $(marketing_version_key) $(bump_type)"
+	zsh -c "source $(increment_version_script) && increment_build_number $(xcconfig) $(build_number_key)"
+	git add $(xcconfig)
+	git commit -m "Bump up app version to $(marketing_version) ($(build_number))" || true
+	git push origin @
+
+deploy: build bump_version
+	zsh -c "source $(github_release_script) && github_release $(github_repo) $(marketing_version) $(github_token) $(changelog) $(bin_path)"
+
