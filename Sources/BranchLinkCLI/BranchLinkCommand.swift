@@ -1,5 +1,6 @@
 import ArgumentParser
 import BranchLinkCore
+import BranchLinkLineEditor
 import Darwin
 import Foundation
 
@@ -153,10 +154,23 @@ struct Console: Sendable {
         FileHandle.standardError.write(Data((Self.terminalSafe(value) + "\n").utf8))
     }
 
-    func prompt(_ label: String) throws -> String {
+    func prompt(_ label: String, initialValue: String? = nil) throws -> String {
         guard interactive else { throw BranchLinkError.input("Interactive input is unavailable. Supply an explicit option.") }
-        FileHandle.standardError.write(Data(Self.terminalSafe(label).utf8))
-        guard let value = readLine() else { throw BranchLinkError(130, "cancelled", "Input ended.") }
+        let safeLabel = Self.terminalSafe(label)
+        let value: String?
+        if let initialValue {
+            var line: UnsafeMutablePointer<CChar>?
+            let status = branchlink_read_edited_line(safeLabel, initialValue, &line)
+            defer { free(line) }
+            guard status != BRANCHLINK_EDITOR_FAILED else {
+                throw BranchLinkError.input("Cannot open the terminal line editor.")
+            }
+            value = line.flatMap { String(validatingCString: $0) }
+        } else {
+            FileHandle.standardError.write(Data(safeLabel.utf8))
+            value = readLine()
+        }
+        guard let value else { throw BranchLinkError(130, "cancelled", "Input ended.") }
         return value.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
