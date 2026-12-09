@@ -4,10 +4,22 @@ import Darwin
 import Foundation
 
 public struct BranchLinkCommand: AsyncParsableCommand {
+    private static let version: String = {
+        let settings = String(decoding: PackageResources.Version_xcconfig, as: UTF8.self)
+        for line in settings.split(whereSeparator: \.isNewline) {
+            let assignment = line.split(separator: "=", maxSplits: 1)
+            guard assignment.count == 2,
+                  assignment[0].trimmingCharacters(in: .whitespaces) == "APP_VERSION" else { continue }
+            let value = assignment[1].components(separatedBy: "//")[0].trimmingCharacters(in: .whitespaces)
+            if !value.isEmpty { return value }
+        }
+        return "unknown"
+    }()
+
     public static let configuration = CommandConfiguration(
         commandName: "branchlink",
         abstract: "Link Git branches to GitHub issues and Asana tasks.",
-        version: "0.1.0",
+        version: version,
         subcommands: [Link.self, Unlink.self, Show.self, Open.self, Copy.self,
                       Search.self, List.self, Switch.self, Sync.self, Edit.self,
                       Repositories.self, Config.self, Auth.self, Commit.self]
