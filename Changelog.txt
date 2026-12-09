@@ -1,3 +1,3 @@
-branch linkでブランチ作成時にブランチ名を選んだあとの確認で選んだブランチ名を編集可能にする
+bl searchでの項目特定後のアクションの改善
 
-https://github.com/tokorom/branch-link/issues/21
+https://github.com/tokorom/branch-link/issues/25
