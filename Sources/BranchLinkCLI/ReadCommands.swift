@@ -8,6 +8,7 @@ struct Show: ParsableCommand {
     @OptionGroup var scope: ScopeOptions
     @OptionGroup var target: BranchOptions
     @OptionGroup var terminal: TerminalOptions
+    @Flag(help: "Show the issues saved for the last branch merged into the current branch.") var lastBranch = false
     @Option(help: "Output text, json, or markdown.") var format: ShowFormat?
     @Flag(help: "Show only issue URLs.") var url = false
     @Flag(help: "Show only issue titles.") var title = false
@@ -17,6 +18,7 @@ struct Show: ParsableCommand {
     @Flag(help: "Use only locally saved issue data.") var offline = false
 
     func validate() throws {
+        if lastBranch && target.branch != nil { throw ValidationError("--last-branch and --branch are mutually exclusive.") }
         if [url, title, body, path].filter({ $0 }).count > 1 {
             throw ValidationError("--url, --title, --body, and --path are mutually exclusive.")
         }
@@ -26,7 +28,7 @@ struct Show: ParsableCommand {
     func run() throws {
         let json = try selectedFormat(terminal.json, format?.rawValue)
         let console = terminal.console(command: "show", jsonFormat: json)
-        let result = try BranchLink().savedIssues(scope: scope.scope, branch: target.branch)
+        let result = try BranchLink().savedIssues(scope: scope.scope, branch: target.branch, lastBranch: lastBranch)
         if url || title || body || path {
             let values = result.issues.map { saved in
                 if url { return saved.issue.url.absoluteString }

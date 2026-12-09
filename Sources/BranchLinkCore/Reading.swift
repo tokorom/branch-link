@@ -102,12 +102,12 @@ extension BranchLink {
         }
     }
 
-    package func savedIssues(scope: Scope, branch: String?) throws -> (branch: String, issues: [SavedIssue]) {
+    package func savedIssues(scope: Scope, branch: String?, lastBranch: Bool = false) throws -> (branch: String, issues: [SavedIssue]) {
         let localSettings = try registry.load()
         let store = try store(scope)
         return try access(store) { store in
             let context = try resolve(scope.repository, store: store, localSettings: localSettings)
-            let name = try branchName(branch, context: context)
+            let name = try lastBranch ? git.lastMergedBranch(in: requireLocal(context)) : branchName(branch, context: context)
             let records = try selectedRecords(name, context: context, store: store)
             var seen: Set<String> = []
             let issues = try records.flatMap(\.issueKeys).filter { seen.insert($0).inserted }.map { key in
