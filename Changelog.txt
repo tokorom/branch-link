@@ -1,1 +1,1 @@
-make deploy increment_version対応
+linkのデフォルトを改善
