@@ -150,7 +150,9 @@ struct CollectionOptions: ParsableArguments, Sendable {
 }
 
 struct Search: ParsableCommand {
-    static let configuration = CommandConfiguration(abstract: "Search locally saved issues and branch names.")
+    static let configuration = CommandConfiguration(
+        abstract: "Search locally saved issues and branch names, then optionally switch to a matching branch."
+    )
     @Argument(help: "Whitespace-separated search terms or a regular expression.") var query: String
     @OptionGroup var options: CollectionOptions
     @Option(help: "Filter by github or asana.") var provider: Provider?
@@ -171,8 +173,20 @@ struct Search: ParsableCommand {
         selection.status = status
         selection.anyTerm = or
         selection.regex = regex
-        let results = try BranchLink().linkedIssues(selection, query: query)
+        let app = BranchLink()
+        let results = try app.linkedIssues(selection, query: query)
         try console.show(results, text: issueRows(results))
+        guard console.interactive, !selection.allRepositories else { return }
+
+        var seen: Set<String> = []
+        let candidates = results.compactMap { row in
+            row.state == .active && seen.insert(row.branch).inserted ? row.branch : nil
+        }
+        guard !candidates.isEmpty else { return }
+        let branch = try console.choose(candidates, label: "Choose a branch: ", name: { $0 })
+        guard try console.askConfirmation("Switch to \(branch)?", defaultYes: true) else { return }
+        try app.switchBranch(scope: selection.scope, branch: branch)
+        console.diagnostic("Switched to \(branch).")
     }
 }
 

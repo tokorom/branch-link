@@ -175,9 +175,15 @@ struct Console: Sendable {
     func confirm(_ question: String, yes: Bool = false) throws {
         if yes { return }
         guard interactive else { throw BranchLinkError.input(question + " Confirmation requires a terminal or --yes where supported.") }
-        guard ["y", "yes"].contains(try prompt(question + " [y/N] ").lowercased()) else {
+        guard try askConfirmation(question, defaultYes: false) else {
             throw BranchLinkError(130, "cancelled", "Operation cancelled.")
         }
+    }
+
+    func askConfirmation(_ question: String, defaultYes: Bool) throws -> Bool {
+        let hint = defaultYes ? " [Y/n] " : " [y/N] "
+        let response = try prompt(question + hint).lowercased()
+        return (response.isEmpty && defaultYes) || ["y", "yes"].contains(response)
     }
 
     private static func terminalSafe(_ value: String) -> String {
