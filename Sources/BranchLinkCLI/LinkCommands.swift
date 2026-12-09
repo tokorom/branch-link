@@ -97,8 +97,7 @@ struct Link: AsyncParsableCommand {
             if choice.isEmpty, let first = names.first { return first }
             if let index = Int(choice), index > 0, index <= names.count {
                 let candidate = names[index - 1]
-                let edited = try console.prompt("Edit the name or press Return to use \(candidate): ")
-                return edited.isEmpty ? candidate : edited
+                return try console.prompt("Edit the name or press Return to use: ", initialValue: candidate)
             }
             return choice
         }, confirm: { question in
