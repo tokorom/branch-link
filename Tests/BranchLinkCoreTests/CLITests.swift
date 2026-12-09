@@ -179,8 +179,10 @@ private struct CLIResult {
     #expect(try cli(["copy", "--all", "--json"]).code == 4)
 
     let lastBranch = ["show", "--last-branch"]
+    let lastMetadata = ["meta", "--last-branch"]
     #expect(try cli(lastBranch + ["--branch", "main", "--json"]).code == 2)
     #expect(try cli(lastBranch + ["--json"]).code == 4)
+    #expect(try cli(lastMetadata + ["version"]).code == 4)
 
     // Introduce the PR merge via a ref update, as when fetching a merge from GitHub.
     try fixture.git(["switch", "-c", "feature/captions"])
@@ -193,6 +195,15 @@ private struct CLIResult {
     try fixture.git(["update-ref", "-m", "pull: Fast-forward", "refs/heads/main", prMerge])
     try fixture.git(["switch", "main"])
     try fixture.git(["branch", "-d", "feature/captions", "test-pr-merge"])
+    let mergedVersion = try cli(lastMetadata + ["version"])
+    #expect(mergedVersion.code == 0 && mergedVersion.output == Data("1.2.3\n".utf8))
+    #expect(try cli(lastMetadata + ["--list"]).output == Data("version=1.2.3\n".utf8))
+    #expect(try cli(lastMetadata + ["--json"]).object()["result"] as? [String: String] == ["version": "1.2.3"])
+    #expect(try cli(lastMetadata + ["missing"]).code == 4)
+    for operation in [["version", "changed"], ["--unset", "version"], ["--clear"]] {
+        #expect(try cli(lastMetadata + operation).code == 2)
+    }
+    #expect(try cli(["meta", "version"]).code == 4)
     let showPR = try cli(lastBranch + ["--format", "json"])
     #expect(showPR.code == 0)
     #expect(showPR.output == (try cli(["show", "--branch", "feature/captions", "--format", "json"])).output)
@@ -216,4 +227,13 @@ private struct CLIResult {
     try fixture.git(["merge", "--no-ff", "-m", "Custom merge subject", "feature/second"])
     #expect(try cli(lastBranch + ["--title"]).output == Data("Second issue\n".utf8))
     #expect(try cli(["show", "--json"]).code == 4)
+
+    try fixture.git(["switch", "-c", "feature/metadata-only"])
+    try fixture.git(["commit", "--allow-empty", "-m", "Metadata-only change"])
+    try #require(try cli(["meta", "version", "1.2.4"]).code == 0)
+    try fixture.git(["switch", "main"])
+    try fixture.git(["merge", "--ff-only", "feature/metadata-only"])
+    try fixture.git(["branch", "-d", "feature/metadata-only"])
+    #expect(try cli(lastMetadata + ["version"]).output == Data("1.2.4\n".utf8))
+    #expect(try cli(lastBranch + ["--title"]).code == 4)
 }
