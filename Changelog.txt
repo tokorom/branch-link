@@ -1,4 +1,3 @@
-make bump_versionでChangelogのデフォルトテキストを入れる
+branchlink metaによる付加情報の記録
 
-https://github.com/tokorom/branch-link/issues/17
-
+https://github.com/tokorom/branch-link/issues/9
