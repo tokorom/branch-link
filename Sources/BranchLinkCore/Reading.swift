@@ -6,6 +6,9 @@ package enum LinkSort: String, CaseIterable, Sendable { case created, updated, b
 package struct SavedIssue: Encodable, Sendable {
     package var issue: IssueSnapshot
     package let path: String
+    package let metadata: [String: String]
+
+    private enum CodingKeys: String, CodingKey { case issue, path }
 }
 
 package struct LinkedIssue: Encodable, Sendable {
@@ -110,9 +113,12 @@ extension BranchLink {
             let name = try lastBranch ? git.lastMergedBranch(in: requireLocal(context)) : branchName(branch, context: context)
             let records = try selectedRecords(name, context: context, store: store)
             var seen: Set<String> = []
-            let issues = try records.flatMap(\.issueKeys).filter { seen.insert($0).inserted }.map { key in
-                try SavedIssue(issue: store.requiredIssue(context.record.id, key),
-                               path: store.files.file(store.issuePath(context.record.id, key)).path)
+            let issues = try records.flatMap { record in
+                try record.issueKeys.filter { seen.insert($0).inserted }.map { key in
+                    try SavedIssue(issue: store.requiredIssue(context.record.id, key),
+                                   path: store.files.file(store.issuePath(context.record.id, key)).path,
+                                   metadata: record.metadata ?? [:])
+                }
             }
             guard !issues.isEmpty else { throw BranchLinkError.missing("No saved issues for this branch.") }
             return (name, issues)

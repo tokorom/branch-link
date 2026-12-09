@@ -92,6 +92,14 @@ private struct CLIResult {
     #expect(result["branch"] as? String == "main")
     #expect(result["createdBranch"] as? Bool == false)
     #expect(try cli(["meta", "review.owner"]).output == Data("佐藤 花子\n".utf8))
+    try #require(try cli(["meta", "note", "{{title}}"]).code == 0)
+    let custom = try cli(["show", "--custom", "題名={{title}} | {{url}}{{nl}}{{nl}}{{body}}\n{{meta:review.owner}}/{{meta:note}}/{{meta:missing}}/{{unknown}}/{{title}}"])
+    #expect(custom.code == 0 && custom.diagnostics.isEmpty)
+    #expect(custom.output == Data("題名=Caption bug | \(issueURL)\n\n外部再生の字幕\n佐藤 花子/{{title}}//{{unknown}}/Caption bug\n".utf8))
+    for option in [["--format", "text"], ["--json"], ["--title"], ["--comments"]] {
+        let conflicting = try cli(["show", "--custom", "{{title}}"] + option)
+        #expect(conflicting.code == 2 && conflicting.output.isEmpty)
+    }
     #expect(try cli(["meta", "--clear"]).code == 0)
     #expect(try cli(["meta", "--clear"]).code == 0)
     #expect(try cli(["meta", "--json"]).object()["result"] as? [String: String] == [:])
@@ -156,6 +164,9 @@ private struct CLIResult {
         "link", secondIssueURL, "--source", "manual", "--stdin", "--offline", "--json",
     ], input: secondIssueJSON)
     try #require(secondIssue.code == 0)
+    let customList = try cli(["show", "--custom=- {{title}}: {{meta:version}}"])
+    #expect(customList.code == 0)
+    #expect(customList.output == Data("- Caption bug: \n- Second issue: \n".utf8))
     let ambiguousCopy = try cli(["copy", "--branch", "main", "--offline", "--json"])
     #expect(ambiguousCopy.code == 2 && ambiguousCopy.output.isEmpty)
     let copyError = try ambiguousCopy.object(stderr: true)["error"] as? [String: String]
@@ -175,6 +186,7 @@ private struct CLIResult {
     try fixture.git(["switch", "-c", "feature/captions"])
     try fixture.git(["commit", "--allow-empty", "-m", "Fix captions"])
     try #require(try cli(arguments, input: json).code == 0)
+    try #require(try cli(["meta", "version", "1.2.3"]).code == 0)
     try fixture.git(["switch", "-c", "test-pr-merge", "main"])
     try fixture.git(["merge", "--no-ff", "-m", "Merge pull request #9 from fork/feature/captions", "feature/captions"])
     let prMerge = try fixture.git(["rev-parse", "HEAD"])
@@ -184,6 +196,12 @@ private struct CLIResult {
     let showPR = try cli(lastBranch + ["--format", "json"])
     #expect(showPR.code == 0)
     #expect(showPR.output == (try cli(["show", "--branch", "feature/captions", "--format", "json"])).output)
+    let customFormat = ["--custom", "{{title}} ({{meta:version}}) {{url}}"]
+    for target in [lastBranch, ["show", "--branch", "feature/captions"]] {
+        let rendered = try cli(target + customFormat)
+        #expect(rendered.code == 0)
+        #expect(rendered.output == Data("Caption bug (1.2.3) \(issueURL)\n".utf8))
+    }
 
     try fixture.git(["switch", "-c", "feature/second"])
     try fixture.git(["commit", "--allow-empty", "-m", "Second change"])

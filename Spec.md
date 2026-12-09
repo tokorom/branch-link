@@ -1,6 +1,6 @@
 # BranchLink CLI 仕様書
 
-- 仕様バージョン: 0.1.16
+- 仕様バージョン: 0.1.18
 - 更新日: 2026-12-09
 - 状態: MVP設計案（未実装）
 
@@ -129,7 +129,7 @@ branchlink unlink --all [--branch <name>]
 ### 4.4 `show`
 
 ```sh
-branchlink show [--branch <name> | --last-branch] [--format text|json|markdown]
+branchlink show [--branch <name> | --last-branch] [--format text|json|markdown | --custom <format>]
 ```
 
 保存済みの Issue を表示する。既定は現在のブランチ。複数 Issue があればすべて表示する。
@@ -143,10 +143,29 @@ branchlink show [--branch <name> | --last-branch] [--format text|json|markdown]
 | `--comments` | コメントを含める |
 | `--path` | 保存ファイルのパス |
 | `--format <format>` | text / json / markdown |
+| `--custom <format>` | テンプレートを使って Issue ごとの表示内容を指定する |
 
 フィールド限定オプションは相互排他。`--json` は `--format json` の別名。暗黙のネットワーク取得は行わない。
 
 `--last-branch` は `--branch` と排他で、ローカルの作業ツリーが必要。現在のブランチの第1親の履歴をたどり、Git のマージ操作の reflog（fast-forward を含む）または最新のマージコミットの既定形式の件名（GitHub の PR マージを含む）からマージ元のブランチ名を取得する。ブランチ削除後も保存済み Issue を参照できる。ブランチ名を特定できない場合や紐づけがない場合は終了コード 4。squash や rebase で取り込んだブランチは検出の対象外。
+
+`--custom` は `--branch` または `--last-branch` と併用できる。`--format`、`--json`、`--url`、`--title`、`--body`、`--path`、`--comments` との併用はエラー。テンプレートを Issue ごとに展開し、結果を改行で区切って末尾にも改行を付ける。
+
+| プレースホルダー | 展開する値 |
+|---|---|
+| `{{title}}` | Issue のタイトル |
+| `{{body}}` | Issue の本文 |
+| `{{url}}` | Issue の URL |
+| `{{meta:key}}` | Issue の紐づけが保存されているブランチの付加情報。`{{meta:version}}` は `version` の値 |
+| `{{nl}}` | 改行（LF）1文字 |
+
+指定したメタデータのキーが存在しない場合は空文字列に展開する。未知のプレースホルダーはそのまま出力する。展開された値に含まれるプレースホルダーは再展開しない。
+テンプレートが `-` で始まる場合は `--custom='- {{title}}'` のように `=` で指定する。
+
+```sh
+branchlink show --custom 'たとえばタイトルは => {{title}}'
+branchlink show --last-branch --custom '{{meta:version}} {{title}}{{nl}}{{url}}'
+```
 
 ### 4.5 `open`
 
@@ -583,6 +602,7 @@ Core は CLI の入出力に依存させない。プロバイダ、Git 実行、
 - [ ] Issue の紐づけ前後で `meta` を使って設定・取得・一覧・削除ができ、ブランチ間で付加情報が分離される。
 - [ ] show / search / list がネットワークなしで動作する。
 - [ ] `show --last-branch` が GitHub の PR マージとローカルの fast-forward を認識し、削除済みブランチの保存済み Issue も表示できる。
+- [ ] `show --custom` が複数 Issue を順に展開し、`--last-branch` と併用したときに削除済みのマージ元ブランチの付加情報も表示できる。
 - [ ] copy で保存済み Issue の URL をコピーでき、非対話で複数件ある場合は `--all` で全件をコピーできる。
 - [ ] commit で既定の `--title` が AI を使わずタイトル・空行・URL を生成し、`--fm` が AI 生成を明示的に選ぶ。方式・ブランチ単位で保存・再利用し、再生成失敗時の保持、表示・コピーとオプション併用を確認する。
 - [ ] Git エディタとフックの変更はコミット成功時に保存され、失敗・キャンセル時は保存済みメッセージが保持される。コミットにはステージング済みの変更だけが使われる。
@@ -632,6 +652,8 @@ Core は CLI の入出力に依存させない。プロバイダ、Git 実行、
 
 | バージョン | 日付 | 内容 |
 |---|---|---|
+| 0.1.18 | 2026-12-09 | `show --custom` の改行プレースホルダー `{{nl}}` を追加 |
+| 0.1.17 | 2026-12-09 | `show --custom` による Issue とブランチの付加情報のテンプレート出力を追加 |
 | 0.1.16 | 2026-12-09 | `show --last-branch` による直近のマージ元ブランチの Issue 表示を追加 |
 | 0.1.15 | 2026-12-09 | 検索結果から切り替え可能な場合は、アクション選択の既定をブランチ切り替えに変更 |
 | 0.1.14 | 2026-12-09 | 通常検索と `search --fzf` の結果確定後に共通のアクションメニューを追加 |
