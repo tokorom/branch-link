@@ -25,7 +25,7 @@ bin_path := "./bin/branchlink"
 build_number = $$(zsh -c "source $(increment_version_script) && get_build_number $(xcconfig) $(build_number_key)")
 marketing_version = $$(zsh -c "source $(increment_version_script) && get_marketing_version $(xcconfig) $(marketing_version_key)")
 
-.PHONY: build install uninstall release test clean
+.PHONY: build install uninstall release test clean bump_version
 
 build:
 	$(SWIFT) build $(RELEASE_ARGS) --product branchlink
@@ -58,6 +58,12 @@ clean:
 	rm -rf -- build bin dist
 
 bump_version:
+	@set -e; \
+		draft="$$(mktemp "$${TMPDIR:-/tmp}/branchlink-changelog.XXXXXX")"; \
+		trap 'rm -f "$$draft"' EXIT; \
+		if branchlink commit --show > "$$draft" 2>/dev/null && [ -s "$$draft" ]; then \
+			cat "$$draft" > $(changelog); \
+		fi
 	${EDITOR} $(changelog)
 	git add $(changelog)
 	git commit -m "Update changelog" || true

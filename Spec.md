@@ -521,10 +521,13 @@ Core は CLI の入出力に依存させない。プロバイダ、Git 実行、
 | `make install` | ビルドして `~/.local/bin/branchlink` にコピーする |
 | `make uninstall` | インストール先の `branchlink` を削除する |
 | `make release` | 実行ファイルを `dist/branchlink-macos-<arch>.tar.gz` にまとめる。`<arch>` はビルドした Mac のアーキテクチャ |
+| `make bump_version` | `EDITOR` で `Changelog.txt` を編集し、変更をコミットする。`Version.xcconfig` のバージョンとビルド番号を更新してコミットし、現在のブランチを `origin` に push する |
 | `make test` | Swift Package Manager のテストを実行する |
 | `make clean` | `build/`、`bin/`、`dist/` を削除する |
 
 インストール先を変更する場合は `make install INSTALL_DIR=<path>` を使い、アンインストール時にも同じ値を指定する。
+
+`make bump_version` は `PATH` 上の `branchlink commit --show` が成功して空でない出力を返した場合、その出力を `Changelog.txt` の初期値としてエディタを開く。コマンドが見つからない、失敗する、または出力が空の場合は、既存の内容でエディタを開く。
 
 ## 11. MVP 受け入れ条件
 
