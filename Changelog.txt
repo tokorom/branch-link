@@ -1,1 +1,3 @@
-linkのデフォルトを改善
+search後にユーザーにswitchするかを聞いてyesならそのままswitchしたい
+
+https://github.com/tokorom/branch-link/issues/5
