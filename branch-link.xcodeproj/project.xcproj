@@ -27,6 +27,7 @@
       ],
     },
     { "kind": "folder", "path": "Tests/BranchLinkCoreTests", "target-membership": [ "BranchLinkCoreTests" ] },
+    { "path": "Version.xcconfig" },
   ],
   "targets": [
     {
@@ -34,6 +35,10 @@
       "id": "000000000000000100000000",
       "product": "Products/branchlink",
       "product-type": "tool",
+      "specialized-configurations": [
+        { "name": "Debug", "file": "Version.xcconfig" },
+        { "name": "Release", "file": "Version.xcconfig" },
+      ],
       "build-phases": [
         "compile-sources",
         "frameworks",

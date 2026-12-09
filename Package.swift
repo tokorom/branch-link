@@ -14,10 +14,14 @@ let package = Package(
     ],
     targets: [
         .target(name: "BranchLinkCore"),
-        .target(name: "BranchLinkCLI", dependencies: [
-            "BranchLinkCore",
-            .product(name: "ArgumentParser", package: "swift-argument-parser"),
-        ]),
+        .target(
+            name: "BranchLinkCLI",
+            dependencies: [
+                "BranchLinkCore",
+                .product(name: "ArgumentParser", package: "swift-argument-parser"),
+            ],
+            resources: [.embedInCode("Version.xcconfig")]
+        ),
         .executableTarget(name: "branchlink", dependencies: ["BranchLinkCLI"], path: "CLI"),
         .testTarget(name: "BranchLinkCoreTests", dependencies: ["BranchLinkCore"]),
     ]
