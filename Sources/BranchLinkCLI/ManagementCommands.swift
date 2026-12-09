@@ -71,8 +71,27 @@ private func repositoryRow(_ row: RepositoryView) -> String {
 }
 
 struct Config: ParsableCommand {
-    static let configuration = CommandConfiguration(abstract: "Read and write BranchLink settings.",
-                                                     subcommands: [List.self, Get.self, Set.self])
+    static let configuration = CommandConfiguration(
+        abstract: "Read and write BranchLink settings. Use config --data-dir <path> to set the persistent data directory.",
+        subcommands: [List.self, Get.self, Set.self, SetDataDirectory.self],
+        defaultSubcommand: SetDataDirectory.self
+    )
+
+    struct SetDataDirectory: ParsableCommand {
+        static let configuration = CommandConfiguration(shouldDisplay: false)
+
+        @Option(help: "Set the persistent data directory.")
+        var dataDir: String?
+
+        @OptionGroup var terminal: TerminalOptions
+
+        func run() throws {
+            guard let dataDir else { throw CleanExit.helpRequest(Config()) }
+            let console = terminal.console(command: "config")
+            try BranchLink().configure(key: "storage.path", value: dataDir, local: false, scope: Scope())
+            try console.show(["key": "storage.path"], text: "Updated storage.path.")
+        }
+    }
 
     struct ConfigOptions: ParsableArguments {
         @OptionGroup var scope: ScopeOptions
@@ -111,7 +130,7 @@ struct Config: ParsableCommand {
 
         func run() throws {
             let console = options.terminal.console(command: "config get")
-            guard key == "storage.path" || Settings.defaults[key] != nil else { throw BranchLinkError.input("Unknown configuration key.") }
+            guard Settings.defaults[key] != nil else { throw BranchLinkError.input("Unknown configuration key.") }
             guard let value = try options.settings()[key] else { throw BranchLinkError.input("The configuration key is unset.") }
             try console.show(["key": key, "value": value], text: value)
         }

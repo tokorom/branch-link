@@ -26,7 +26,7 @@ extension BranchLink {
     package func sync(_ options: SyncOptions) async throws -> [SyncResult] {
         let settings = try registry.load(recover: !options.dryRun)
         let store = try store(options.scope, recover: !options.dryRun)
-        let targets = try access(store, recover: !options.dryRun) {
+        let targets = try access(store, recover: !options.dryRun) { store in
             var selection = Selection(scope: options.scope)
             selection.allRepositories = options.allRepositories
             let contexts = try contexts(selection, store: store, localSettings: settings)
@@ -55,7 +55,7 @@ extension BranchLink {
                 do {
                     let reference = try IssueReference(previous.url.absoluteString)
                     let fetched = try await fetch(reference, comments: comments)
-                    try access(store) {
+                    try access(store) { store in
                         var snapshot = fetched
                         let current = try store.requiredIssue(id, previous.key)
                         var beforeFetch = previous
@@ -89,7 +89,7 @@ extension BranchLink {
             .deletingLastPathComponent().deletingLastPathComponent()
         let store = IssueStore(files: FileStore(root: storeRoot, git: git))
         let relative = String(file.path.dropFirst(storeRoot.path.count + 1))
-        let original = try access(store) {
+        let original = try access(store) { store in
             guard let data = try store.files.read(relative), try IssueMarkdown.decode(data) == selected.issue else {
                 throw BranchLinkError.storage("The saved issue changed. Reopen it before editing.")
             }
@@ -116,7 +116,7 @@ extension BranchLink {
                   updated.fetchedAt == selected.issue.fetchedAt, updated.source == selected.issue.source else {
                 throw BranchLinkError.storage("Issue identity and retrieval metadata cannot be changed in the editor.")
             }
-            try access(store) {
+            try access(store) { store in
                 guard try store.files.read(relative) == original else {
                     throw BranchLinkError.storage("The issue changed while editing. Reopen it and edit again.")
                 }

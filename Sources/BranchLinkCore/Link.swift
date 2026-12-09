@@ -69,7 +69,7 @@ extension BranchLink {
         }
         let store = try store(options.scope, recover: !options.dryRun)
         let localSettings = try registry.load(recover: !options.dryRun)
-        let context = try access(store, recover: !options.dryRun) {
+        let context = try access(store, recover: !options.dryRun) { store in
             try resolve(options.scope.repository, store: store, localRequired: true,
                         allowingRegistration: true, localSettings: localSettings)
         }
@@ -89,7 +89,7 @@ extension BranchLink {
             }
             issue = manual
         case .cache:
-            issue = try access(store, recover: !options.dryRun) {
+            issue = try access(store, recover: !options.dryRun) { store in
                 guard let cached = try store.issue(context.record.id, options.reference.key) else {
                     throw BranchLinkError.missing("No saved snapshot for this issue in the selected repository.")
                 }
@@ -145,7 +145,7 @@ extension BranchLink {
             commit = try git.commit("refs/heads/" + branch, in: local)
         }
 
-        return try access(store, recover: !options.dryRun) {
+        return try access(store, create: !options.dryRun, recover: !options.dryRun) { store in
             let latest = try registry.load(recover: !options.dryRun)
             let registeredID = latest.clones.first { $0.commonDir == local.commonDir.path }?.id
             var repository = context.record
@@ -219,7 +219,7 @@ extension BranchLink {
                 gone.missingSince = now
                 files[store.branchPath(repository.id, gone)] = try FileStore.jsonData(gone)
             }
-            var writes = try store.files.prepare(files)
+            var writes = try store.prepare(files)
             if !options.dryRun {
                 if base != nil {
                     try git.create(branch, at: commit, switchTo: switchTo, in: local)
@@ -229,7 +229,7 @@ extension BranchLink {
                         record.reflogCreation = birth
                         let path = store.branchPath(repository.id, record)
                         files[path] = try FileStore.jsonData(record)
-                        writes = try store.files.prepare(files)
+                        writes = try store.prepare(files)
                     }
                     try store.files.commit(writes)
                     try register(local, as: repository.id)
@@ -261,7 +261,7 @@ extension BranchLink {
                         confirm: (String) throws -> Void) throws -> Int {
         let store = try store(scope)
         let localSettings = try registry.load()
-        return try access(store) {
+        return try access(store) { store in
             let context = try resolve(scope.repository, store: store, localSettings: localSettings)
             let name = try branchName(branch, context: context)
             let candidates = try selectedRecords(name, context: context, store: store, requiringMatch: true)

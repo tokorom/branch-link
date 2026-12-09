@@ -35,9 +35,8 @@ import Testing
     }
     #expect(try store.read("manifest.json") == unknown)
 
-    let app = fixture.service()
     let backup = fixture.root.appending(path: "backup")
-    _ = try app.initialize(path: backup.path, git: true)
+    try fixture.git(["init", "--quiet", backup.path])
     let saved = backup.appending(path: "snapshot.md")
     let initial = try IssueMarkdown.encode(issue())
     try initial.write(to: saved)
@@ -69,7 +68,7 @@ import Testing
     let fixture = try Sandbox()
     defer { fixture.cleanup() }
     let initial = fixture.service()
-    _ = try initial.initialize(path: fixture.data.path, git: false)
+    try initial.configure(key: "storage.path", value: fixture.data.path, local: false, scope: Scope())
     _ = try await initial.link(manual(), interaction: noPrompt)
     let saved = try #require(initial.savedIssues(scope: Scope(), branch: "main").issues.first)
     let path = URL(filePath: saved.path)
@@ -100,7 +99,7 @@ import Testing
     let app = fixture.service(providers: [MockIssueProvider { reference, _ in
         IssueSnapshot(reference: reference, title: "Orphan refreshed", body: "更新", source: .api)
     }])
-    _ = try app.initialize(path: fixture.data.path, git: false)
+    try app.configure(key: "storage.path", value: fixture.data.path, local: false, scope: Scope())
     let request = try manual()
     _ = try await app.link(request, interaction: noPrompt)
     _ = try app.unlink(scope: Scope(), branch: "main", reference: request.reference, all: false) { _ in }
@@ -133,7 +132,7 @@ private struct EditingCommands: CommandRunning {
     let fixture = try Sandbox()
     defer { fixture.cleanup() }
     let app = fixture.service()
-    _ = try app.initialize(path: fixture.data.path, git: false)
+    try app.configure(key: "storage.path", value: fixture.data.path, local: false, scope: Scope())
     _ = try await app.link(manual(), interaction: noPrompt)
     var saved = try #require(app.savedIssues(scope: Scope(), branch: nil).issues.first)
     let editor = EditingCommands { file in

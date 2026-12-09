@@ -212,7 +212,8 @@ func digest(_ value: String) -> String {
 
 func localFile(_ value: String, relativeTo directory: URL? = nil) -> URL {
     let path = (value as NSString).expandingTildeInPath
-    return URL(filePath: path, relativeTo: directory).standardizedFileURL
+    let base = directory.map { URL(filePath: $0.path, directoryHint: .isDirectory) }
+    return URL(filePath: path, relativeTo: base).standardizedFileURL
 }
 
 extension String {

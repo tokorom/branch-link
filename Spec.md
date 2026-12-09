@@ -1,7 +1,7 @@
 # BranchLink CLI 仕様書
 
-- 仕様バージョン: 0.1.2
-- 更新日: 2026-12-08
+- 仕様バージョン: 0.1.3
+- 更新日: 2026-12-09
 - 状態: MVP設計案（未実装）
 
 ## 1. 目的
@@ -49,7 +49,7 @@ branchlink <command> [arguments] [options]
 | `--help`, `-h` | ヘルプ |
 | `--version` | バージョン（トップレベル） |
 | `--repo <id-or-path>` | 対象リポジトリを明示。省略時は現在の Git リポジトリ |
-| `--data-dir <path>` | 今回のみ保存先を上書き |
+| `--data-dir <path>` | 今回のみ保存先を上書き（`config --data-dir` は永続化） |
 | `--json` | 構造化出力対応コマンドで JSON を出力 |
 | `--no-interactive` | 対話を禁止。不足する入力があればエラー |
 | `--offline` | ネットワーク通信を禁止 |
@@ -61,18 +61,11 @@ branchlink <command> [arguments] [options]
 
 ## 4. コマンド仕様
 
-### 4.1 `init`
+### 4.1 初回利用
 
-```sh
-branchlink init --data-dir ~/Developer/BranchLinkData
-```
+事前の初期化は不要。既定の保存先は `~/.branchlink` とし、初回のデータ保存時に必要なディレクトリと管理ファイルを生成する。`link --dry-run` はこれらを生成しない。
 
-| オプション | 説明 |
-|---|---|
-| `--data-dir <path>` | 永続的な保存先を設定（このコマンドでは例外的に永続化） |
-| `--git` | 保存先に Git リポジトリを初期化 |
-
-既存データを上書きしない。保存先が未指定なら対話で選択する。既存の管理ディレクトリも再利用可能とする。
+旧 `init` コマンドは廃止する。旧コマンドで保存済みの設定とデータはそのまま利用できる。保存先の変更は `branchlink config --data-dir <path>` を使う。保存先を Git 管理する手順は §5.6 を参照。
 
 ### 4.2 `link` — メインコマンド
 
@@ -228,6 +221,7 @@ branchlink edit [--branch <name>] [--editor <command>]
 ### 4.12 `config`
 
 ```sh
+branchlink config --data-dir ~/Developer/BranchLinkData
 branchlink config list
 branchlink config get storage.path
 branchlink config set storage.path ~/Developer/BranchLinkData
@@ -236,9 +230,11 @@ branchlink config set branch.base develop --local
 
 `--local` はリポジトリ固有設定、`--global` は端末の設定（既定）。優先順位は CLI 引数 > リポジトリ設定 > 端末設定 > 組み込み既定値。秘密情報は設定コマンドで表示・保存しない。
 
+`config --data-dir <path>` は `config set storage.path <path>` と同じ端末設定を保存する。相対パスは実行時のディレクトリを基準に絶対パスに変換する。設定変更時は保存先の作成・既存データの移動を行わない。既存の保存先を指定すれば、保存済みのデータを再利用できる。各データ操作で指定した `--data-dir` はその実行時のみ有効。
+
 | キー | 既定値 |
 |---|---|
-| storage.path | 初回 init で指定 |
+| storage.path | `~/.branchlink` |
 | branch.base | HEAD |
 | branch.language | en |
 | branch.maxLength | 60 |
@@ -276,7 +272,7 @@ branchlink copy [--branch <name>] [--all]
 ### 5.1 ディレクトリ構造
 
 ```text
-BranchLinkData/                 # ユーザー指定、独立した Git 管理が可能
+~/.branchlink/                 # 既定の保存先。変更や独立した Git 管理が可能
   manifest.json                # schemaVersion
   repositories/
     github.com--example--app--<hash>/
@@ -365,7 +361,7 @@ UTF-8、LF、日時は UTC ISO 8601。YAML は安全なパーサーを使用す�
 - 保存先を別途 Git 管理する。MVP では自動 commit / push / pull を行わない。
 
 ```sh
-cd ~/Developer/BranchLinkData
+cd ~/.branchlink
 git init
 git add .
 git commit -m "Save BranchLink snapshots"
@@ -494,7 +490,8 @@ Core は CLI の入出力に依存させない。プロバイダ、Git 実行、
 
 ## 11. MVP 受け入れ条件
 
-- [ ] init で任意の保存先を指定し、再起動後も利用できる。
+- [ ] 初期設定なしで link を実行すると `~/.branchlink` に保存される。初回の dry-run では保存先を作成しない。
+- [ ] `config --data-dir` で任意の保存先を指定でき、次回以降の実行でも利用できる。
 - [ ] 認証済み GitHub の非公開 Issue と Asana タスクを取得できる。
 - [ ] link で新規ブランチ名候補を生成・選択・編集できる。
 - [ ] 既存ブランチへの紐づけ、新規作成、複数 Issue の紐づけが可能。
@@ -543,6 +540,7 @@ Core は CLI の入出力に依存させない。プロバイダ、Git 実行、
 
 | バージョン | 日付 | 内容 |
 |---|---|---|
+| 0.1.3 | 2026-12-09 | 初期設定なしの link、既定の保存先 `~/.branchlink`、`config --data-dir` による保存先変更を定義し、`init` を廃止 |
 | 0.1.2 | 2026-12-08 | Issue の URL をクリップボードにコピーする `copy` コマンドを追加 |
 | 0.1.1 | 2026-12-08 | Make によるビルド、ローカルインストール、配布用アーカイブ作成、テスト、生成物の削除を定義 |
 | 0.1.0 | 2026-12-08 | 初版。link への create 統合、Git 管理可能な保存形式、GitHub/Asana 認証、将来のブラウザ拡張向け CLI 契約を定義 |

@@ -97,7 +97,7 @@ extension BranchLink {
     package func savedIssues(scope: Scope, branch: String?) throws -> (branch: String, issues: [SavedIssue]) {
         let localSettings = try registry.load()
         let store = try store(scope)
-        return try access(store) {
+        return try access(store) { store in
             let context = try resolve(scope.repository, store: store, localSettings: localSettings)
             let name = try branchName(branch, context: context)
             let records = try selectedRecords(name, context: context, store: store)
@@ -116,7 +116,7 @@ extension BranchLink {
         let matcher = try query.map { try IssueMatcher($0, regex: selection.regex, any: selection.anyTerm) }
         let settings = try registry.load()
         let store = try store(selection.scope)
-        return try access(store) {
+        return try access(store) { store in
             let contexts = try contexts(selection, store: store, localSettings: settings)
             var results: [LinkedIssue] = []
             for context in contexts {
@@ -206,7 +206,7 @@ extension BranchLink {
             try git.switchBranch(branch, in: local)
         } else {
             let store = try store(scope)
-            let local = try access(store) {
+            let local = try access(store) { store in
                 try requireLocal(resolve(scope.repository, store: store, localRequired: true, localSettings: settings))
             }
             try git.switchBranch(branch, in: local)

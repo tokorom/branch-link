@@ -142,7 +142,7 @@ func manual(_ number: Int = 123, target: LinkTarget? = .current) throws -> LinkO
     let fixture = try Sandbox()
     defer { fixture.cleanup() }
     let app = fixture.service()
-    _ = try app.initialize(path: fixture.data.path, git: true)
+    try app.configure(key: "storage.path", value: fixture.data.path, local: false, scope: Scope())
     let restarted = fixture.service()
     #expect(try restarted.settings(scope: Scope(), globalOnly: true)["storage.path"] == fixture.data.path)
     _ = try await app.link(manual(), interaction: noPrompt)
@@ -185,7 +185,8 @@ func manual(_ number: Int = 123, target: LinkTarget? = .current) throws -> LinkO
     let fixture = try Sandbox(remote: "https://account:fake-credential@GitHub.com/example/App.git?secret=ignored")
     defer { fixture.cleanup() }
     let app = fixture.service()
-    _ = try app.initialize(path: fixture.data.path, git: true)
+    try app.configure(key: "storage.path", value: fixture.data.path, local: false, scope: Scope())
+    try fixture.git(["init", "--quiet", fixture.data.path])
     _ = try await app.link(manual(), interaction: noPrompt)
     let worktree = fixture.root.appending(path: "worktree")
     try fixture.git(["worktree", "add", "--quiet", "-b", "other", worktree.path])
@@ -218,7 +219,7 @@ func manual(_ number: Int = 123, target: LinkTarget? = .current) throws -> LinkO
     let fixture = try Sandbox()
     defer { fixture.cleanup() }
     let app = fixture.service()
-    _ = try app.initialize(path: fixture.data.path, git: false)
+    try app.configure(key: "storage.path", value: fixture.data.path, local: false, scope: Scope())
     await #expect(throws: BranchLinkError.self) { try await app.link(manual(target: .create("../bad")), interaction: noPrompt) }
     await #expect(throws: BranchLinkError.self) { try await app.link(manual(target: .create("main/ref")), interaction: noPrompt) }
     try fixture.git(["switch", "--quiet", "--detach"])
@@ -239,7 +240,7 @@ func manual(_ number: Int = 123, target: LinkTarget? = .current) throws -> LinkO
     let fixture = try Sandbox(remote: nil)
     defer { fixture.cleanup() }
     let app = fixture.service()
-    _ = try app.initialize(path: fixture.data.path, git: false)
+    try app.configure(key: "storage.path", value: fixture.data.path, local: false, scope: Scope())
     try await withThrowingTaskGroup(of: Void.self) { group in
         for number in 1...8 {
             group.addTask { _ = try await app.link(manual(number), interaction: noPrompt) }
@@ -254,7 +255,7 @@ func manual(_ number: Int = 123, target: LinkTarget? = .current) throws -> LinkO
     let fixture = try Sandbox()
     defer { fixture.cleanup() }
     let app = fixture.service(model: MockModel(names: ["Fast Playback", "Fast Playback", "字幕", "Final Captions"]))
-    _ = try app.initialize(path: fixture.data.path, git: false)
+    try app.configure(key: "storage.path", value: fixture.data.path, local: false, scope: Scope())
     try fixture.git(["branch", "fix/123-fast-playback"])
     var request = try manual(target: .create(nil))
     request.dryRun = true
@@ -274,7 +275,7 @@ func manual(_ number: Int = 123, target: LinkTarget? = .current) throws -> LinkO
     let fixture = try Sandbox(remote: nil)
     defer { fixture.cleanup() }
     let source = fixture.service()
-    _ = try source.initialize(path: fixture.data.path, git: false)
+    try source.configure(key: "storage.path", value: fixture.data.path, local: false, scope: Scope())
     let result = try await source.link(manual(), interaction: noPrompt)
     #expect(UUID(uuidString: result.repositoryId) != nil)
     let state = fixture.root.appending(path: "new-device")
