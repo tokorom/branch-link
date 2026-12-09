@@ -4,9 +4,10 @@ import Darwin
 import Foundation
 
 struct Meta: ParsableCommand {
-    static let configuration = CommandConfiguration(abstract: "Store and retrieve metadata for the current branch.")
+    static let configuration = CommandConfiguration(abstract: "Store and retrieve branch metadata.")
 
     @OptionGroup var scope: ScopeOptions
+    @Flag(help: "Read metadata for the last branch merged into the current branch.") var lastBranch = false
     @Argument(help: "Metadata key.") var key: String?
     @Argument(help: "Value to store.") var value: String?
     @Flag(help: "List all entries as key=value.") var list = false
@@ -18,6 +19,9 @@ struct Meta: ParsableCommand {
         let operations = [key != nil, list, json, unset != nil, clear]
         guard operations.filter({ $0 }).count == 1, key != nil || value == nil else {
             throw ValidationError("Specify a key and optional value, or one of --list, --json, --unset <key>, and --clear.")
+        }
+        if lastBranch && (value != nil || unset != nil || clear) {
+            throw ValidationError("--last-branch can only be used to read metadata.")
         }
         if let key = key ?? unset {
             let disallowed = CharacterSet(charactersIn: "=").union(.controlCharacters).union(.newlines)
@@ -36,7 +40,7 @@ struct Meta: ParsableCommand {
         } else if clear {
             try branchlink.changeMetadata(scope: scope.scope, change: .clear)
         } else {
-            let entries = try branchlink.metadata(scope: scope.scope)
+            let entries = try branchlink.metadata(scope: scope.scope, lastBranch: lastBranch)
             if let key {
                 guard let value = entries[key] else { throw BranchLinkError.missing("Metadata key not found.") }
                 try write(value + "\n")

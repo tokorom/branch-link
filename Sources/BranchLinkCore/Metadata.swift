@@ -25,10 +25,10 @@ package enum MetadataChange: Sendable {
 }
 
 extension BranchLink {
-    package func metadata(scope: Scope) throws -> [String: String] {
+    package func metadata(scope: Scope, lastBranch: Bool = false) throws -> [String: String] {
         let store = try store(scope)
         return try access(store) { store in
-            let (_, _, _, record) = try metadataBranch(scope: scope, store: store)
+            let (_, _, _, record) = try metadataBranch(scope: scope, store: store, lastBranch: lastBranch)
             return record?.metadata ?? [:]
         }
     }
@@ -64,7 +64,7 @@ extension BranchLink {
         }
     }
 
-    private func metadataBranch(scope: Scope, store: IssueStore) throws -> (Context, LocalRepository, String, BranchRecord?) {
+    private func metadataBranch(scope: Scope, store: IssueStore, lastBranch: Bool = false) throws -> (Context, LocalRepository, String, BranchRecord?) {
         let settings = try holdsRegistryLock(store) ? registry.read() : registry.load()
         let context = try resolve(scope.repository, store: store, localRequired: true,
                                   allowingRegistration: true, localSettings: settings)
@@ -72,10 +72,10 @@ extension BranchLink {
             throw BranchLinkError.input(change + " Run branchlink repo add to confirm.")
         }
         let repo = try requireLocal(context)
-        let name = try git.currentBranch(in: repo)
-        let records = try selectedRecords(name, context: context, store: store, requiringMatch: true)
+        let name = try lastBranch ? git.lastMergedBranch(in: repo) : git.currentBranch(in: repo)
+        let records = try selectedRecords(name, context: context, store: store, requiringMatch: !lastBranch)
         guard records.count <= 1 else {
-            throw BranchLinkError.input("Multiple saved records match the current branch.")
+            throw BranchLinkError.input("Multiple saved records match the selected branch.")
         }
         return (context, repo, name, records.first)
     }
