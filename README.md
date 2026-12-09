@@ -1,0 +1,29 @@
+# BranchLink
+
+BranchLink は、Git ブランチに GitHub Issue や Asana タスクを紐づけ、ローカルに保存する macOS 用 CLI です。
+
+```sh
+make build
+./bin/branchlink --help
+```
+
+`make install` で `~/.local/bin/branchlink` にインストールできます。コマンドの詳細は [Spec.md](Spec.md) を参照してください。
+
+## コミットメッセージを生成する
+
+現在のブランチに Issue を紐づけ、コミットに含める変更をステージングします。`branchlink commit` の既定は `--title` です。1 行目に Issue のタイトル、2 行目に空行、3 行目に URL を置いたメッセージを AI なしで作成し、Git エディタで開きます。`--fm` を指定すると、Issue のタイトル・本文とステージング済み差分を使って Apple Foundation Models で生成できます。`--fm` で新規生成するには Apple Intelligence が有効な環境が必要です。
+
+```sh
+branchlink link https://github.com/owner/repository/issues/123
+git add -- path/to/changed-file
+branchlink commit                            # Issue タイトルと URL でコミット
+branchlink commit --title                    # タイトル方式を明示
+branchlink commit --fm                       # オンデバイス AI で生成してコミット
+branchlink commit --show                     # タイトル方式の保存済みメッセージを表示
+branchlink commit --fm --copy                # AI 方式の保存済みメッセージをコピー
+branchlink commit --fm --regenerate --show --copy # AI で再生成して表示・コピー
+```
+
+`--fm` の生成メッセージは最大 6 行です。1 行要約、空行、Issue URL、最大 3 行の変更概要が続きます。メッセージはデータディレクトリ（既定は `~/.branchlink`）にリポジトリ・ブランチ・方式ごとに保存され、次回に再利用されます。コミットが成功すると、Git が記録したメッセージで更新されます。`--regenerate` で選択した方式の初期メッセージを作り直せます。従来の保存済みメッセージは `--fm` で利用できます。
+
+`--show` と `--copy` はそれぞれ単独でも併用でも、エディタを開かずに実行できます。保存済みのメッセージを表示・コピーするだけなら、ステージング済みの変更や Apple Intelligence は不要です。新規生成・再生成には現在のブランチへの Issue 1 件の紐づけが必要です。

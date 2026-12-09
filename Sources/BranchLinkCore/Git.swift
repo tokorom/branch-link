@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 
 public struct CommandResult: Sendable {
@@ -24,17 +25,21 @@ public struct SystemCommands: CommandRunning {
 
     public func run(_ program: String, _ arguments: [String], in directory: URL?,
                     environment: [String: String] = [:], interactive: Bool = false) throws -> CommandResult {
-        let process = Process()
-        process.executableURL = URL(filePath: "/usr/bin/env")
-        process.arguments = [program] + arguments
-        process.currentDirectoryURL = directory
         var env = ProcessInfo.processInfo.environment
         if program == "git" {
             for key in ["GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GIT_NAMESPACE"] {
                 env.removeValue(forKey: key)
             }
         }
-        process.environment = env.merging(environment) { _, value in value }
+        env.merge(environment) { _, value in value }
+        if interactive && program == "git" {
+            return try runForegroundGit(arguments, in: directory, environment: env)
+        }
+        let process = Process()
+        process.executableURL = URL(filePath: "/usr/bin/env")
+        process.arguments = [program] + arguments
+        process.currentDirectoryURL = directory
+        process.environment = env
         if interactive {
             process.standardOutput = FileHandle.standardError
             try process.run()
@@ -69,6 +74,48 @@ public struct SystemCommands: CommandRunning {
         process.waitUntilExit()
         return try CommandResult(status: process.terminationStatus, stdout: outputReader.readToEnd() ?? Data(),
                                  stderr: diagnosticReader.readToEnd() ?? Data())
+    }
+
+    private func runForegroundGit(_ arguments: [String], in directory: URL?,
+                                  environment: [String: String]) throws -> CommandResult {
+        // Process creates a separate process group. Git and its terminal editor need to share
+        // the caller's foreground process group for terminal input and job-control signals.
+        func check(_ status: Int32) throws {
+            if status != 0 { throw POSIXError(POSIXErrorCode(rawValue: status) ?? .EIO) }
+        }
+        var actions: posix_spawn_file_actions_t?
+        try check(posix_spawn_file_actions_init(&actions))
+        defer { posix_spawn_file_actions_destroy(&actions) }
+        if let directory { try check(posix_spawn_file_actions_addchdir(&actions, directory.path)) }
+        try check(posix_spawn_file_actions_adddup2(&actions, STDERR_FILENO, STDOUT_FILENO))
+
+        var attributes: posix_spawnattr_t?
+        try check(posix_spawnattr_init(&attributes))
+        defer { posix_spawnattr_destroy(&attributes) }
+        // A Swift concurrency worker may have terminal signals blocked.
+        var signalMask = sigset_t()
+        sigemptyset(&signalMask)
+        try check(posix_spawnattr_setsigmask(&attributes, &signalMask))
+        try check(posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_SETSIGMASK)))
+
+        let executable = "/usr/bin/env"
+        var argv = ([executable, "git"] + arguments).map { strdup($0) }
+        var envp = environment.map { strdup("\($0.key)=\($0.value)") }
+        defer {
+            for argument in argv { free(argument) }
+            for entry in envp { free(entry) }
+        }
+        guard !argv.contains(nil), !envp.contains(nil) else { throw POSIXError(.ENOMEM) }
+        argv.append(nil)
+        envp.append(nil)
+        var pid: pid_t = 0
+        try check(posix_spawn(&pid, executable, &actions, &attributes, &argv, &envp))
+        var status: Int32 = 0
+        while waitpid(pid, &status, 0) == -1 {
+            if errno != EINTR { try check(errno) }
+        }
+        let signal = status & 0x7f
+        return CommandResult(status: signal == 0 ? (status >> 8) & 0xff : 128 + signal)
     }
 }
 
@@ -152,11 +199,13 @@ public struct GitClient: Sendable {
     }
 
     public func currentBranch(in repo: LocalRepository) throws -> String {
-        let result = try run(["symbolic-ref", "--quiet", "--short", "HEAD"], at: repo.root)
-        guard result.status == 0 else {
+        let result = try run(["symbolic-ref", "--quiet", "HEAD"], at: repo.root)
+        let ref = result.output.trimmingCharacters(in: .newlines)
+        let prefix = "refs/heads/"
+        guard result.status == 0, ref.hasPrefix(prefix), ref.count > prefix.count else {
             throw BranchLinkError.input("HEAD is detached. Specify a branch or create one.")
         }
-        return result.output.trimmingCharacters(in: .newlines)
+        return String(ref.dropFirst(prefix.count))
     }
 
     public func branches(in repo: LocalRepository) throws -> Set<String> {
@@ -184,6 +233,68 @@ public struct GitClient: Sendable {
         let result = try run(["rev-parse", "--verify", "--end-of-options", ref + "^{commit}"], at: repo.root)
         guard result.status == 0 else { throw BranchLinkError.missing("The specified Git ref does not identify a commit.") }
         return result.output.trimmed
+    }
+
+    func stagedDiff(in repo: LocalRepository) throws -> String {
+        let result = try run(["diff", "--cached", "--patch", "--no-color", "--no-ext-diff", "--no-textconv",
+                              "--ignore-submodules=none", "--"], at: repo.root)
+        guard result.status == 0 else { throw BranchLinkError.git("Could not read the staged Git changes.") }
+        guard !result.stdout.isEmpty else { throw BranchLinkError.git("No staged changes. Stage the files you want to commit first.") }
+        return result.output
+    }
+
+    func requireStagedChanges(in repo: LocalRepository) throws {
+        let staged = try run(["diff", "--cached", "--quiet", "--ignore-submodules=none", "--"], at: repo.root)
+        guard staged.status != 0 else { throw BranchLinkError.git("No staged changes. Stage the files you want to commit first.") }
+        guard staged.status == 1 else { throw BranchLinkError.git("Could not inspect staged Git changes.") }
+    }
+
+    func createCommit(message: String, on branch: String, in repo: LocalRepository) throws -> String {
+        try requireStagedChanges(in: repo)
+
+        // The terminal sends Ctrl-C to Git and its editor as well as to branchlink.
+        // A caught signal resets to its default action in Git after exec.
+        let previousInterruptHandler = signal(SIGINT, { _ in })
+        defer { _ = signal(SIGINT, previousInterruptHandler) }
+        let folder = FileManager.default.temporaryDirectory.appending(path: "branchlink-commit-\(UUID())")
+        do {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false,
+                                                    attributes: [.posixPermissions: 0o700])
+        } catch {
+            throw BranchLinkError.storage("Could not create a private directory for the Git commit message.")
+        }
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let draft = folder.appending(path: "message.txt")
+        do { try Data(message.utf8).write(to: draft, options: .withoutOverwriting) }
+        catch { throw BranchLinkError.storage("Could not write the temporary Git commit message.") }
+
+        guard try currentBranch(in: repo) == branch else {
+            throw BranchLinkError.git("The current branch changed. Run branchlink commit again on the intended branch.")
+        }
+        let result: CommandResult
+        do {
+            result = try commands.run("git", ["commit", "--edit", "--file", draft.path], in: repo.root,
+                                      environment: [:], interactive: true)
+        } catch {
+            throw BranchLinkError.git("Could not launch git commit.")
+        }
+        if result.status == 130 {
+            throw BranchLinkError(130, "cancelled", "Git commit was interrupted.")
+        }
+        guard result.status == 0 else { throw BranchLinkError.git("git commit exited with status \(result.status).") }
+
+        // Read the committed message, including Git cleanup and any hook edits.
+        let saved: CommandResult
+        do {
+            saved = try run(["log", "-1", "--no-notes", "--no-show-signature", "--encoding=UTF-8",
+                             "--format=format:%B", "refs/heads/" + branch, "--"], at: repo.root)
+        } catch {
+            throw BranchLinkError(8, "commit_message_read_failed", "Git committed successfully, but the final message could not be read.")
+        }
+        guard saved.status == 0, let text = String(data: saved.stdout, encoding: .utf8) else {
+            throw BranchLinkError(8, "commit_message_read_failed", "Git committed successfully, but the final message could not be read.")
+        }
+        return text
     }
 
     func isAncestor(_ old: String, of new: String, in repo: LocalRepository) throws -> Bool {

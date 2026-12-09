@@ -127,6 +127,14 @@ struct FileStore: Sendable {
 
     func commit(_ files: [String: Data]) throws { try commit(prepare(files)) }
 
+    func writeText(_ text: String, to path: String) throws {
+        guard !emptySnapshot else { throw BranchLinkError.storage("Cannot write without opening the storage directory.") }
+        guard !containsConflictMarkers(text) else { throw BranchLinkError.storage("The text contains unresolved merge conflict markers.") }
+        try checkConflicts([path])
+        _ = try read(path)
+        try atomicWrite(Data(text.utf8), to: path)
+    }
+
     func commit(_ writes: [Write]) throws {
         guard !writes.isEmpty else { return }
         guard !emptySnapshot else { throw BranchLinkError.storage("Cannot write without opening the storage directory.") }
@@ -226,6 +234,10 @@ struct IssueStore: Sendable {
     func repositoryPath(_ id: String) -> String { Self.directory(id) + "/repository.json" }
     func branchPath(_ id: String, _ branch: BranchRecord) -> String {
         Self.directory(id) + "/branches/" + branch.id.uuidString.lowercased() + ".json"
+    }
+    func commitMessagePath(_ id: String, _ branch: BranchRecord, mode: CommitMessageMode) -> String {
+        let suffix = mode == .title ? ".commit-title.txt" : ".commit.txt"
+        return Self.directory(id) + "/branches/" + branch.id.uuidString.lowercased() + suffix
     }
     func issuePath(_ id: String, _ key: String) -> String { Self.directory(id) + "/issues/" + digest(key) + ".md" }
 
