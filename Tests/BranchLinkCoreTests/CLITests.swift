@@ -166,4 +166,36 @@ private struct CLIResult {
     #expect(confirmed.code == 0)
     #expect(try cli(["show", "--json"]).code == 4)
     #expect(try cli(["copy", "--all", "--json"]).code == 4)
+
+    let lastBranch = ["show", "--last-branch"]
+    #expect(try cli(lastBranch + ["--branch", "main", "--json"]).code == 2)
+    #expect(try cli(lastBranch + ["--json"]).code == 4)
+
+    // Introduce the PR merge via a ref update, as when fetching a merge from GitHub.
+    try fixture.git(["switch", "-c", "feature/captions"])
+    try fixture.git(["commit", "--allow-empty", "-m", "Fix captions"])
+    try #require(try cli(arguments, input: json).code == 0)
+    try fixture.git(["switch", "-c", "test-pr-merge", "main"])
+    try fixture.git(["merge", "--no-ff", "-m", "Merge pull request #9 from fork/feature/captions", "feature/captions"])
+    let prMerge = try fixture.git(["rev-parse", "HEAD"])
+    try fixture.git(["update-ref", "-m", "pull: Fast-forward", "refs/heads/main", prMerge])
+    try fixture.git(["switch", "main"])
+    try fixture.git(["branch", "-d", "feature/captions", "test-pr-merge"])
+    let showPR = try cli(lastBranch + ["--format", "json"])
+    #expect(showPR.code == 0)
+    #expect(showPR.output == (try cli(["show", "--branch", "feature/captions", "--format", "json"])).output)
+
+    try fixture.git(["switch", "-c", "feature/second"])
+    try fixture.git(["commit", "--allow-empty", "-m", "Second change"])
+    try #require(try cli(["link", secondIssueURL, "--source", "manual", "--stdin", "--offline", "--json"], input: secondIssueJSON).code == 0)
+    try fixture.git(["switch", "main"])
+    try fixture.git(["merge", "--ff-only", "feature/second"])
+    try fixture.git(["commit", "--allow-empty", "-m", "Follow-up on main"])
+    #expect(try cli(lastBranch + ["--title"]).output == Data("Second issue\n".utf8))
+    try fixture.git(["reset", "--keep", prMerge])
+    #expect(try cli(lastBranch + ["--title"]).output == Data("Caption bug\n".utf8))
+
+    try fixture.git(["merge", "--no-ff", "-m", "Custom merge subject", "feature/second"])
+    #expect(try cli(lastBranch + ["--title"]).output == Data("Second issue\n".utf8))
+    #expect(try cli(["show", "--json"]).code == 4)
 }
