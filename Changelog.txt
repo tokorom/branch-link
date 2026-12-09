@@ -1,4 +1,4 @@
-search --fzfでfzfを使った絞り込みをするようにしたい
+make bump_versionでChangelogのデフォルトテキストを入れる
 
-https://github.com/tokorom/branch-link/issues/15
+https://github.com/tokorom/branch-link/issues/17
 
