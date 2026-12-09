@@ -33,7 +33,9 @@ public struct SystemCommands: CommandRunning {
         }
         env.merge(environment) { _, value in value }
         if interactive && program == "git" {
-            return try runForegroundGit(arguments, in: directory, environment: env)
+            let status = try spawnForeground("/usr/bin/env", ["git"] + arguments, in: directory,
+                                             environment: env, output: STDERR_FILENO)
+            return CommandResult(status: status)
         }
         let process = Process()
         process.executableURL = URL(filePath: "/usr/bin/env")
@@ -76,10 +78,27 @@ public struct SystemCommands: CommandRunning {
                                  stderr: diagnosticReader.readToEnd() ?? Data())
     }
 
-    private func runForegroundGit(_ arguments: [String], in directory: URL?,
-                                  environment: [String: String]) throws -> CommandResult {
-        // Process creates a separate process group. Git and its terminal editor need to share
-        // the caller's foreground process group for terminal input and job-control signals.
+    package func runForeground(_ executable: URL, _ arguments: [String], input: Data,
+                               environment: [String: String]) throws -> CommandResult {
+        // Unlinked files keep the input and output private and avoid pipe buffer limits.
+        guard let inputFile = tmpfile() else { throw POSIXError(.EIO) }
+        defer { fclose(inputFile) }
+        guard let outputFile = tmpfile() else { throw POSIXError(.EIO) }
+        defer { fclose(outputFile) }
+        let stdin = FileHandle(fileDescriptor: fileno(inputFile), closeOnDealloc: false)
+        let stdout = FileHandle(fileDescriptor: fileno(outputFile), closeOnDealloc: false)
+        try stdin.write(contentsOf: input)
+        try stdin.seek(toOffset: 0)
+        let status = try spawnForeground(executable.path, arguments, in: nil, environment: environment,
+                                         input: stdin.fileDescriptor, output: stdout.fileDescriptor)
+        try stdout.seek(toOffset: 0)
+        return CommandResult(status: status, stdout: try stdout.readToEnd() ?? Data())
+    }
+
+    private func spawnForeground(_ executable: String, _ arguments: [String], in directory: URL?,
+                                 environment: [String: String], input: Int32? = nil, output: Int32) throws -> Int32 {
+        // Process creates a separate process group. Terminal programs need to share
+        // the caller's foreground group for terminal input and job-control signals.
         func check(_ status: Int32) throws {
             if status != 0 { throw POSIXError(POSIXErrorCode(rawValue: status) ?? .EIO) }
         }
@@ -87,7 +106,12 @@ public struct SystemCommands: CommandRunning {
         try check(posix_spawn_file_actions_init(&actions))
         defer { posix_spawn_file_actions_destroy(&actions) }
         if let directory { try check(posix_spawn_file_actions_addchdir(&actions, directory.path)) }
-        try check(posix_spawn_file_actions_adddup2(&actions, STDERR_FILENO, STDOUT_FILENO))
+        if let input {
+            try check(posix_spawn_file_actions_adddup2(&actions, input, STDIN_FILENO))
+            try check(posix_spawn_file_actions_addclose(&actions, input))
+        }
+        try check(posix_spawn_file_actions_adddup2(&actions, output, STDOUT_FILENO))
+        if output != STDERR_FILENO { try check(posix_spawn_file_actions_addclose(&actions, output)) }
 
         var attributes: posix_spawnattr_t?
         try check(posix_spawnattr_init(&attributes))
@@ -98,8 +122,7 @@ public struct SystemCommands: CommandRunning {
         try check(posix_spawnattr_setsigmask(&attributes, &signalMask))
         try check(posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_SETSIGMASK)))
 
-        let executable = "/usr/bin/env"
-        var argv = ([executable, "git"] + arguments).map { strdup($0) }
+        var argv = ([executable] + arguments).map { strdup($0) }
         var envp = environment.map { strdup("\($0.key)=\($0.value)") }
         defer {
             for argument in argv { free(argument) }
@@ -115,7 +138,7 @@ public struct SystemCommands: CommandRunning {
             if errno != EINTR { try check(errno) }
         }
         let signal = status & 0x7f
-        return CommandResult(status: signal == 0 ? (status >> 8) & 0xff : 128 + signal)
+        return signal == 0 ? (status >> 8) & 0xff : 128 + signal
     }
 }
 

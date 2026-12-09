@@ -66,7 +66,7 @@ struct TerminalOptions: ParsableArguments, Sendable {
     @Flag(help: "Output a JSON object and disable prompts.") var json = false
     @Flag(help: "Disable prompts.") var noInteractive = false
     @Flag(name: .shortAndLong, help: "Suppress supplemental messages.") var quiet = false
-    @Flag(name: .shortAndLong, help: "Show additional diagnostic messages.") var verbose = false
+    @Flag(name: .shortAndLong, help: "Show additional details (including issue bodies in list).") var verbose = false
     @Flag(help: "Disable color.") var noColor = false
 
     func console(command: String, jsonFormat: Bool = false) -> Console {
@@ -186,7 +186,7 @@ struct Console: Sendable {
         return (response.isEmpty && defaultYes) || ["y", "yes"].contains(response)
     }
 
-    private static func terminalSafe(_ value: String) -> String {
+    static func terminalSafe(_ value: String) -> String {
         String(value.unicodeScalars.filter { scalar in
             scalar == "\n" || scalar == "\t" || !CharacterSet.controlCharacters.contains(scalar)
         })
