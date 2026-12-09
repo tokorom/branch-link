@@ -126,8 +126,8 @@ package struct BranchLink: Sendable {
         return available.first
     }
 
-    func register(_ repo: LocalRepository, as id: String) throws {
-        try registry.change { settings in
+    func register(_ repo: LocalRepository, as id: String, registryLockHeld: Bool = false) throws {
+        try registry.change(lockHeld: registryLockHeld) { settings in
             let existing = settings.clones.first { $0.commonDir == repo.commonDir.path }
             let paths = Array(Set((existing?.paths ?? []) + [repo.root.path])).sorted()
             settings.clones.removeAll { $0.commonDir == repo.commonDir.path }

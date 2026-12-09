@@ -159,6 +159,7 @@ public struct BranchRecord: Codable, Sendable, Equatable {
     public let baseRef: String?
     public var lastKnownCommit: String?
     public var issueKeys: [String]
+    var metadata: [String: String]?
     public let createdAt: Date
     public var updatedAt: Date
     public var missingSince: Date?

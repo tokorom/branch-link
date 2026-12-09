@@ -57,15 +57,17 @@ struct LocalRegistry: Sendable {
         return try files.access(recover: recover) { try read() }
     }
 
-    func change(_ update: (inout LocalSettings) throws -> Void) throws {
-        try files.access(create: true) {
+    func change(lockHeld: Bool = false, _ update: (inout LocalSettings) throws -> Void) throws {
+        func save() throws {
             var record = try read()
             try update(&record)
             try files.commit([Self.filename: FileStore.jsonData(record)])
         }
+        if lockHeld { try save() }
+        else { try files.access(create: true, save) }
     }
 
-    private func read() throws -> LocalSettings {
+    func read() throws -> LocalSettings {
         if let version = try files.json(SchemaVersion.self, at: Self.filename), version.schemaVersion != 1 {
             throw BranchLinkError.storage("Unsupported local settings schema.")
         }
