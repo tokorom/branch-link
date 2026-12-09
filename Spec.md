@@ -556,6 +556,8 @@ Core は CLI の入出力に依存させない。プロバイダ、Git 実行、
 
 `make bump_version` は `PATH` 上の `branchlink commit --show` が成功して空でない出力を返した場合、その出力を `Changelog.txt` の初期値としてエディタを開く。コマンドが見つからない、失敗する、または出力が空の場合は、既存の内容でエディタを開く。
 
+`PATH` 上に `branchlink` がある場合、`make bump_version` は push の前に `branchlink meta version <version>` を実行し、更新後の `Version.xcconfig` の `APP_VERSION` を現在のブランチに記録する。`branchlink` が見つからない場合は記録を省略する。記録に失敗した場合は push の前に停止する。
+
 ## 11. MVP 受け入れ条件
 
 - [ ] 初期設定なしで link を実行すると `~/.branchlink` に保存される。初回の dry-run では保存先を作成しない。

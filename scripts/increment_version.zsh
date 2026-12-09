@@ -4,6 +4,14 @@ get_sample() {
   echo HELLO
 }
 
+replace_version_setting() {
+    if sed --version >/dev/null 2>&1; then
+        sed -i "$@"
+    else
+        sed -i '' "$@"
+    fi
+}
+
 # MARKETING_VERSIONを取得する
 get_marketing_version() {
     local xcconfig_file="$1"
@@ -54,7 +62,7 @@ increment_marketing_version() {
     local new_version="$major.$minor.$patch"
 
     # xcconfigファイル内のバージョンを新しいバージョンに置換
-    sed -i "s/$key_name = $current_version/$key_name = $new_version/" "$xcconfig_file"
+    replace_version_setting "s/$key_name = $current_version/$key_name = $new_version/" "$xcconfig_file" || return $?
 
     echo "Updated $key_name from $current_version to $new_version in $xcconfig_file"
 }
@@ -85,7 +93,7 @@ increment_build_number() {
     local new_build_number="$((current_build_number + 1))"
 
     # xcconfigファイル内のビルドナンバーを新しいビルドナンバーに置換
-    sed -i "s/$key_name = $current_build_number/$key_name = $new_build_number/" "$xcconfig_file"
+    replace_version_setting "s/$key_name = $current_build_number/$key_name = $new_build_number/" "$xcconfig_file" || return $?
 
     echo "Updated $key_name from $current_build_number to $new_build_number in $xcconfig_file"
 }

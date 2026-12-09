@@ -71,6 +71,9 @@ bump_version:
 	zsh -c "source $(increment_version_script) && increment_build_number $(xcconfig) $(build_number_key)"
 	git add $(xcconfig)
 	git commit -m "Bump up app version to $(marketing_version) ($(build_number))" || true
+	@if command -v branchlink >/dev/null 2>&1; then \
+		branchlink meta version "$(marketing_version)"; \
+	fi
 	git push origin @
 
 deploy: build bump_version
