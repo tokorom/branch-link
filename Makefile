@@ -5,6 +5,13 @@ BUILD_ARGS := --scratch-path build
 RELEASE_ARGS := $(BUILD_ARGS) --configuration release
 ARCHIVE := dist/branchlink-macos-$(shell uname -m).tar.gz
 
+bump_type=minor
+deploy_branch=deploy
+
+app_name := "branch-link"
+github_repo := "tokorom/$(app_name)"
+github_token := "${GITHUB_TOKEN}"
+
 changelog := "./Changelog.txt"
 xcconfig := "./Version.xcconfig"
 increment_version_script := "./scripts/increment_version.zsh"
@@ -14,6 +21,9 @@ marketing_version_key := "APP_VERSION"
 github_release_script := "./scripts/github_release.zsh"
 
 bin_path := "./bin/branchlink"
+
+build_number = $$(zsh -c "source $(increment_version_script) && get_build_number $(xcconfig) $(build_number_key)")
+marketing_version = $$(zsh -c "source $(increment_version_script) && get_marketing_version $(xcconfig) $(marketing_version_key)")
 
 .PHONY: build install uninstall release test clean
 
