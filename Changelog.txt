@@ -1,3 +1,3 @@
-branchlink metaによる付加情報の記録
+make bump_version時にbranchlink meta versionでインクリメント後のバージョンを記録する
 
-https://github.com/tokorom/branch-link/issues/9
+https://github.com/tokorom/branch-link/issues/20
