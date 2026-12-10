@@ -325,14 +325,36 @@ public struct GitClient: Sendable {
         return result.output
     }
 
-    func requireStagedChanges(in repo: LocalRepository) throws {
-        let staged = try run(["diff", "--cached", "--quiet", "--ignore-submodules=none", "--"], at: repo.root)
-        guard staged.status != 0 else { throw BranchLinkError.git("No staged changes. Stage the files you want to commit first.") }
-        guard staged.status == 1 else { throw BranchLinkError.git("Could not inspect staged Git changes.") }
+    func commitDiff(at ref: String, in repo: LocalRepository) throws -> String {
+        let hash = try commit(ref, in: repo)
+        let result = try run(["show", "--format=", "--patch", "--diff-merges=first-parent", "--no-notes",
+                              "--no-show-signature", "--no-color", "--no-ext-diff", "--no-textconv",
+                              "--ignore-submodules=none", hash, "--"], at: repo.root)
+        guard result.status == 0 else { throw BranchLinkError.git("Could not read the target Git commit's changes.") }
+        return result.output
     }
 
-    func createCommit(message: String, on branch: String, in repo: LocalRepository) throws -> String {
-        try requireStagedChanges(in: repo)
+    func hasStagedChanges(in repo: LocalRepository) throws -> Bool {
+        let staged = try run(["diff", "--cached", "--quiet", "--ignore-submodules=none", "--"], at: repo.root)
+        guard staged.status == 0 || staged.status == 1 else {
+            throw BranchLinkError.git("Could not inspect staged Git changes.")
+        }
+        return staged.status == 1
+    }
+
+    func requireStagedChanges(in repo: LocalRepository) throws {
+        guard try hasStagedChanges(in: repo) else {
+            throw BranchLinkError.git("No staged changes. Stage the files you want to commit first.")
+        }
+    }
+
+    func createCommit(message: String, on branch: String, in repo: LocalRepository,
+                      skipIfUnstaged: Bool) throws -> String? {
+        if skipIfUnstaged {
+            guard try hasStagedChanges(in: repo) else { return nil }
+        } else {
+            try requireStagedChanges(in: repo)
+        }
 
         // The terminal sends Ctrl-C to Git and its editor as well as to branchlink.
         // A caught signal resets to its default action in Git after exec.
