@@ -61,7 +61,7 @@ bump_version:
 	@set -e; \
 		draft="$$(mktemp "$${TMPDIR:-/tmp}/branchlink-changelog.XXXXXX")"; \
 		trap 'rm -f "$$draft"' EXIT; \
-		if branchlink commit --show > "$$draft" 2>/dev/null && [ -s "$$draft" ]; then \
+		if branchlink commit --show --last-branch > "$$draft" 2>/dev/null && [ -s "$$draft" ]; then \
 			cat "$$draft" > $(changelog); \
 		fi
 	${EDITOR} $(changelog)
