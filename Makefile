@@ -72,7 +72,7 @@ bump_version:
 	git add $(xcconfig)
 	git commit -m "Bump up app version to $(marketing_version) ($(build_number))" || true
 	@if command -v branchlink >/dev/null 2>&1; then \
-		branchlink meta version "$(marketing_version)"; \
+		branchlink meta version "$(marketing_version)" --last-branch; \
 	fi
 	git push origin @
 
