@@ -1,7 +1,7 @@
 # BranchLink CLI 仕様書
 
-- 仕様バージョン: 0.1.19
-- 更新日: 2026-12-09
+- 仕様バージョン: 0.1.20
+- 更新日: 2026-12-10
 - 状態: MVP設計案（未実装）
 
 ## 1. 目的
@@ -346,7 +346,7 @@ branchlink commit --show --last-branch
 
 ### 4.16 `meta`
 
-現在チェックアウトしているブランチの付加情報を操作する。Issue の紐づけは不要。`--repo <id-or-path>` で対象のローカルリポジトリを、`--data-dir <path>` で保存先を指定できる。ネットワーク通信や対話入力は不要。
+既定では、現在チェックアウトしているブランチの付加情報を操作する。Issue の紐づけは不要。`--repo <id-or-path>` で対象のローカルリポジトリを、`--data-dir <path>` で保存先を指定できる。ネットワーク通信や対話入力は不要。
 
 | コマンド | 説明 |
 |---|---|
@@ -355,9 +355,9 @@ branchlink commit --show --last-branch
 | `branchlink meta --list` | 全件をキー順に `key=value` 形式で表示 |
 | `branchlink meta --unset <key>` | 指定したキーを削除 |
 | `branchlink meta --json` | 全件を JSON オブジェクトの `result` にキーと文字列値の組として出力 |
-| `branchlink meta --clear` | 現在のブランチの付加情報をすべて削除 |
+| `branchlink meta --clear` | 対象ブランチの付加情報をすべて削除 |
 
-取得・一覧・JSON 出力では `--last-branch` を指定できる。`show --last-branch` と同じ方法で直近のマージ元を特定し、ブランチ削除後も保存済みの付加情報を参照できる。マージ元を特定できない場合は終了コード 4。設定・削除との併用はエラー。
+すべての操作で `--last-branch` を指定できる。`show --last-branch` と同じ方法で直近のマージ元を特定し、ブランチ削除後もその付加情報を設定・取得・一覧表示・削除できる。マージ元を特定できない場合は終了コード 4。
 
 操作の併用はエラー。キーは大文字・小文字を区別し、空文字列、`=`、改行・制御文字を含むキーはエラー。値は文字列で、空文字列も設定できる。複数行の値を機械処理するときは `--json` を使う。取得または単一キーの削除でキーが存在しない場合は終了コード 4 を返す。空の一覧はテキストでは出力なし、JSON では `result: {}` を返す。設定・削除の成功時は出力なし。`--clear` は空の場合も成功する。
 
@@ -365,10 +365,13 @@ branchlink commit --show --last-branch
 branchlink meta review.owner "山田 太郎"
 branchlink meta review.owner
 branchlink meta --json
+branchlink meta --last-branch version 1.2.3
 branchlink meta --last-branch version
+branchlink meta --last-branch --list
+branchlink meta --last-branch --clear
 ```
 
-最初の設定時に、必要に応じて現在のブランチのレコードを作成する。初回設定には現在のブランチにコミットが必要。detached HEAD や、保存済みのブランチレコードを一意に照合できない場合はエラーとする。削除操作の対象は付加情報のみ。
+最初の設定時に、必要に応じて対象ブランチのレコードを作成する。初回設定には対象ブランチのコミットが必要。`--last-branch` の対象ブランチが削除済みの場合は、マージされた時点のコミットを使う。detached HEAD や、保存済みのブランチレコードを一意に照合できない場合はエラーとする。削除操作の対象は付加情報のみ。
 
 ## 5. データ永続化
 
@@ -599,7 +602,7 @@ Core は CLI の入出力に依存させない。プロバイダ、Git 実行、
 
 `make bump_version` は `PATH` 上の `branchlink commit --show` が成功して空でない出力を返した場合、その出力を `Changelog.txt` の初期値としてエディタを開く。コマンドが見つからない、失敗する、または出力が空の場合は、既存の内容でエディタを開く。
 
-`PATH` 上に `branchlink` がある場合、`make bump_version` は push の前に `branchlink meta version <version>` を実行し、更新後の `Version.xcconfig` の `APP_VERSION` を現在のブランチに記録する。`branchlink` が見つからない場合は記録を省略する。記録に失敗した場合は push の前に停止する。
+`PATH` 上に `branchlink` がある場合、`make bump_version` は push の前に `branchlink meta version <version> --last-branch` を実行し、更新後の `Version.xcconfig` の `APP_VERSION` を直近のマージ元ブランチに記録する。`branchlink` が見つからない場合は記録を省略する。記録に失敗した場合は push の前に停止する。
 
 ## 11. MVP 受け入れ条件
 
@@ -610,7 +613,7 @@ Core は CLI の入出力に依存させない。プロバイダ、Git 実行、
 - [ ] 対話モードの link で、操作選択と候補選択でそれぞれ Return を押すと、最初の候補名が入力欄に入り、編集できる。
 - [ ] 既存ブランチへの紐づけ、新規作成、複数 Issue の紐づけが可能。
 - [ ] Issue の紐づけ前後で `meta` を使って設定・取得・一覧・削除ができ、ブランチ間で付加情報が分離される。
-- [ ] `meta --last-branch` で削除済みのマージ元ブランチの付加情報を取得・一覧表示でき、設定・削除との併用はエラーになる。
+- [ ] `meta --last-branch` ですべての付加情報操作ができる。削除済みのマージ元ブランチへの初回設定と、現在のブランチの付加情報に影響しないことを確認する。
 - [ ] show / search / list がネットワークなしで動作する。
 - [ ] `show --last-branch` が GitHub の PR マージとローカルの fast-forward を認識し、削除済みブランチの保存済み Issue も表示できる。
 - [ ] `show --custom` が複数 Issue を順に展開し、`--last-branch` と併用したときに削除済みのマージ元ブランチの付加情報も表示できる。
@@ -664,6 +667,7 @@ Core は CLI の入出力に依存させない。プロバイダ、Git 実行、
 
 | バージョン | 日付 | 内容 |
 |---|---|---|
+| 0.1.20 | 2026-12-10 | `meta --last-branch` による直近のマージ元ブランチの付加情報の設定・削除を追加 |
 | 0.1.19 | 2026-12-09 | `meta --last-branch` による直近のマージ元ブランチの付加情報の取得・一覧表示を追加 |
 | 0.1.18 | 2026-12-09 | `show --custom` の改行プレースホルダー `{{nl}}` を追加 |
 | 0.1.17 | 2026-12-09 | `show --custom` による Issue とブランチの付加情報のテンプレート出力を追加 |

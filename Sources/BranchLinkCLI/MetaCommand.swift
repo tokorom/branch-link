@@ -7,7 +7,7 @@ struct Meta: ParsableCommand {
     static let configuration = CommandConfiguration(abstract: "Store and retrieve branch metadata.")
 
     @OptionGroup var scope: ScopeOptions
-    @Flag(help: "Read metadata for the last branch merged into the current branch.") var lastBranch = false
+    @Flag(help: "Use the last branch merged into the current branch.") var lastBranch = false
     @Argument(help: "Metadata key.") var key: String?
     @Argument(help: "Value to store.") var value: String?
     @Flag(help: "List all entries as key=value.") var list = false
@@ -20,9 +20,6 @@ struct Meta: ParsableCommand {
         guard operations.filter({ $0 }).count == 1, key != nil || value == nil else {
             throw ValidationError("Specify a key and optional value, or one of --list, --json, --unset <key>, and --clear.")
         }
-        if lastBranch && (value != nil || unset != nil || clear) {
-            throw ValidationError("--last-branch can only be used to read metadata.")
-        }
         if let key = key ?? unset {
             let disallowed = CharacterSet(charactersIn: "=").union(.controlCharacters).union(.newlines)
             guard !key.isEmpty, key.rangeOfCharacter(from: disallowed) == nil else {
@@ -34,11 +31,11 @@ struct Meta: ParsableCommand {
     func run() throws {
         let branchlink = BranchLink()
         if let key, let value {
-            try branchlink.changeMetadata(scope: scope.scope, change: .set(key, value))
+            try branchlink.changeMetadata(scope: scope.scope, change: .set(key, value), lastBranch: lastBranch)
         } else if let unset {
-            try branchlink.changeMetadata(scope: scope.scope, change: .unset(unset))
+            try branchlink.changeMetadata(scope: scope.scope, change: .unset(unset), lastBranch: lastBranch)
         } else if clear {
-            try branchlink.changeMetadata(scope: scope.scope, change: .clear)
+            try branchlink.changeMetadata(scope: scope.scope, change: .clear, lastBranch: lastBranch)
         } else {
             let entries = try branchlink.metadata(scope: scope.scope, lastBranch: lastBranch)
             if let key {
