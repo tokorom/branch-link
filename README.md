@@ -21,13 +21,14 @@ branchlink commit --title                    # タイトル方式を明示
 branchlink commit --fm                       # オンデバイス AI で生成してコミット
 branchlink commit --show                     # タイトル方式の保存済みメッセージを表示
 branchlink commit --show --last-branch       # 直近のマージ元ブランチの保存済みメッセージを表示
+branchlink commit --last-branch --regenerate # 直近のマージ元ブランチの保存済みメッセージを再生成
 branchlink commit --fm --copy                # AI 方式の保存済みメッセージをコピー
 branchlink commit --fm --regenerate --show --copy # AI で再生成して表示・コピー
 ```
 
 `--fm` の生成メッセージは最大 6 行です。1 行要約、空行、Issue URL、最大 3 行の変更概要が続きます。メッセージはデータディレクトリ（既定は `~/.branchlink`）にリポジトリ・ブランチ・方式ごとに保存され、次回に再利用されます。コミットが成功すると、Git が記録したメッセージで更新されます。`--regenerate` で選択した方式の初期メッセージを作り直せます。従来の保存済みメッセージは `--fm` で利用できます。
 
-`--show` と `--copy` はそれぞれ単独でも併用でも、エディタを開かずに実行できます。保存済みのメッセージを表示・コピーするだけなら、ステージング済みの変更や Apple Intelligence は不要です。新規生成・再生成には現在のブランチへの Issue 1 件の紐づけが必要です。
+`--show` と `--copy` はそれぞれ単独でも併用でも、エディタを開かずに実行できます。保存済みのメッセージを表示・コピーするだけなら、ステージング済みの変更や Apple Intelligence は不要です。新規生成・再生成には対象ブランチへの Issue 1 件の紐づけが必要です。`--regenerate` は、ステージング済みの変更がない場合や、`--last-branch` または `--branch <name>` で別のブランチを対象にした場合に、Git コミットを作らず保存済みメッセージを上書きします。
 
 ## 既存のコミットメッセージを登録する
 

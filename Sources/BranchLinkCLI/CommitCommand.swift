@@ -10,7 +10,7 @@ struct Commit: AsyncParsableCommand {
     @OptionGroup var target: BranchOptions
     @Flag(help: "Use the issue title, a blank line, and the URL (default).") var title = false
     @Flag(help: "Generate a message with Apple Foundation Models.") var fm = false
-    @Flag(help: "Replace the saved message for the selected mode.") var regenerate = false
+    @Flag(help: "Regenerate and save the target branch's message, even without staged changes.") var regenerate = false
     @Flag(help: "Show the message without committing.") var show = false
     @Flag(help: "Copy the message to the clipboard without committing.") var copy = false
     @Flag(help: "Target the last branch merged into the current branch.") var lastBranch = false

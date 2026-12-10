@@ -5,8 +5,8 @@ import Testing
 private struct CommitTestModel: CommitMessageModel {
     let response: @Sendable (IssueSnapshot, String) async throws -> CommitSummary
 
-    func summarize(issue: IssueSnapshot, stagedDiff: String) async throws -> CommitSummary {
-        try await response(issue, stagedDiff)
+    func summarize(issue: IssueSnapshot, diff: String) async throws -> CommitSummary {
+        try await response(issue, diff)
     }
 
     static let unavailable = Self { _, _ in
@@ -69,6 +69,13 @@ private actor CallCount {
     #expect(try await app.commitMessage(scope: scope, mode: .title, regenerate: false, committing: true,
                                         model: CommitTestModel.unavailable) == formatted)
     #expect(try store.files.read(path) == Data(formatted.utf8))
+
+    try Data("regenerated revision\n".utf8).write(to: fixture.repository.appending(path: "tracked"))
+    try fixture.git(["add", "tracked"])
+    #expect(try await app.commitMessage(scope: scope, mode: .title, regenerate: true, committing: true,
+                                        branch: "main", model: CommitTestModel.unavailable) == title)
+    #expect(try fixture.git(["show", "HEAD:tracked"]) == "regenerated revision")
+    #expect(try store.files.read(path) == Data(title.utf8))
 }
 
 @Test func regenerationUsesStagedDiffAndPreservesPriorMessageOnFailure() async throws {
@@ -95,7 +102,7 @@ private actor CallCount {
         try await app.commitMessage(scope: scope, mode: .fm, regenerate: false, committing: false, model: model)
     }
     await #expect(throws: BranchLinkError.self) {
-        try await app.commitMessage(scope: scope, mode: .fm, regenerate: true, committing: false, model: model)
+        try await app.commitMessage(scope: scope, mode: .fm, regenerate: true, committing: false, model: CommitTestModel.unavailable)
     }
     #expect(await calls.value == 0)
     try Data("staged caption fix\n".utf8).write(to: fixture.repository.appending(path: "tracked"))
@@ -136,6 +143,42 @@ private actor CallCount {
     }
     #expect(await calls.value == 1)
     #expect(try await app.commitMessage(scope: scope, mode: .fm, regenerate: false, committing: false, model: CommitTestModel.unavailable) == message)
+}
+
+@Test func fmRegenerationUsesTargetCommitWhenStagedChangesDoNotApply() async throws {
+    let fixture = try Sandbox()
+    defer { fixture.cleanup() }
+    let app = fixture.service()
+    let scope = Scope(dataDirectory: fixture.data.path)
+    try fixture.git(["switch", "-c", "feature"])
+    var link = try manual()
+    link.scope = scope
+    _ = try await app.link(link, interaction: noPrompt)
+    let tracked = fixture.repository.appending(path: "tracked")
+    try Data("feature change\n".utf8).write(to: tracked)
+    try fixture.git(["add", "tracked"])
+    try fixture.git(["commit", "-m", "Feature change"])
+    let tip = try fixture.git(["rev-parse", "HEAD"])
+    let model = CommitTestModel { _, diff in
+        #expect(diff.contains("+feature change"))
+        #expect(!diff.contains("+unrelated staged change"))
+        return CommitSummary(subject: "Regenerated feature", details: [])
+    }
+    let current = try await app.commitMessage(scope: scope, mode: .fm, regenerate: true, committing: true, model: model)
+    #expect(try fixture.git(["rev-parse", "HEAD"]) == tip)
+
+    try fixture.git(["switch", "main"])
+    try fixture.git(["merge", "--no-ff", "feature"])
+    let merge = try fixture.git(["rev-parse", "HEAD"])
+    try Data("unrelated staged change\n".utf8).write(to: tracked)
+    try fixture.git(["add", "tracked"])
+    #expect(try await app.commitMessage(scope: scope, mode: .fm, regenerate: true, committing: true,
+                                        branch: "feature", model: model) == current)
+    try fixture.git(["branch", "-d", "feature"])
+    #expect(try await app.commitMessage(scope: scope, mode: .fm, regenerate: true, committing: true,
+                                        lastBranch: true, model: model) == current)
+    #expect(try fixture.git(["rev-parse", "HEAD"]) == merge)
+    #expect(try fixture.git(["show", ":tracked"]) == "unrelated staged change")
 }
 
 @Test func committingUsesTheGitEditorPreservesHooksAndSavesOnlySuccessfulEdits() async throws {
