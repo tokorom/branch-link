@@ -20,6 +20,7 @@ branchlink commit                            # Issue タイトルと URL でコ�
 branchlink commit --title                    # タイトル方式を明示
 branchlink commit --fm                       # オンデバイス AI で生成してコミット
 branchlink commit --show                     # タイトル方式の保存済みメッセージを表示
+branchlink commit --show --last-branch       # 直近のマージ元ブランチの保存済みメッセージを表示
 branchlink commit --fm --copy                # AI 方式の保存済みメッセージをコピー
 branchlink commit --fm --regenerate --show --copy # AI で再生成して表示・コピー
 ```

@@ -75,24 +75,29 @@ private enum CommitMessageSource {
 }
 
 extension BranchLink {
-    package func commitMessage(scope: Scope, mode: CommitMessageMode, regenerate: Bool, committing: Bool) async throws -> String {
+    package func commitMessage(scope: Scope, mode: CommitMessageMode, regenerate: Bool, committing: Bool,
+                               lastBranch: Bool = false) async throws -> String {
         try await commitMessage(scope: scope, mode: mode, regenerate: regenerate, committing: committing,
-                                model: AppleCommitMessageModel())
+                                lastBranch: lastBranch, model: AppleCommitMessageModel())
     }
 
     func commitMessage(scope: Scope, mode: CommitMessageMode, regenerate: Bool, committing: Bool,
-                       model: any CommitMessageModel) async throws -> String {
+                       lastBranch: Bool = false, model: any CommitMessageModel) async throws -> String {
+        if lastBranch && (regenerate || committing) {
+            throw BranchLinkError.input("--last-branch requires --show or --copy and cannot be used with --regenerate.")
+        }
+        let branchDescription = lastBranch ? "last merged branch" : "current branch"
         let store = try store(scope)
         let settings = try registry.load()
         let (repo, branch, path, source) = try access(store) { store -> (LocalRepository, String, String, CommitMessageSource) in
             let context = try resolve(scope.repository, store: store, localRequired: true, localSettings: settings)
             let repo = try requireLocal(context)
-            let branch = try git.currentBranch(in: repo)
-            let records = try selectedRecords(branch, context: context, store: store, requiringMatch: true)
-            if records.count > 1 { throw BranchLinkError.input("Multiple saved records match the current branch.") }
+            let branch = try lastBranch ? git.lastMergedBranch(in: repo) : git.currentBranch(in: repo)
+            let records = try selectedRecords(branch, context: context, store: store, requiringMatch: !lastBranch)
+            if records.count > 1 { throw BranchLinkError.input("Multiple saved records match the \(branchDescription).") }
             guard let record = records.first else {
                 if regenerate || committing { throw BranchLinkError.missing("No issue is linked to the current branch.") }
-                throw BranchLinkError.missing("No saved commit message for the current branch.")
+                throw BranchLinkError.missing("No saved commit message for the \(branchDescription).")
             }
             let id = context.record.id
             let path = store.commitMessagePath(id, record, mode: mode)
@@ -100,7 +105,7 @@ extension BranchLink {
                 return (repo, branch, path, .saved(message))
             }
             guard regenerate || committing else {
-                throw BranchLinkError.missing("No saved commit message for the current branch.")
+                throw BranchLinkError.missing("No saved commit message for the \(branchDescription).")
             }
             guard let key = record.issueKeys.first else { throw BranchLinkError.missing("No issue is linked to the current branch.") }
             guard record.issueKeys.count == 1 else {
