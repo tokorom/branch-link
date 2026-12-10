@@ -56,16 +56,7 @@ extension BranchLink {
             record.metadata = entries.isEmpty ? nil : entries
             record.updatedAt = now
 
-            let id = context.record.id
-            var files = [store.branchPath(id, record): try FileStore.jsonData(record)]
-            let isNewRepository = try store.repository(id) == nil
-            if isNewRepository {
-                files[store.repositoryPath(id)] = try FileStore.jsonData(context.record)
-            }
-            let writes = try store.prepare(files)
-            // Keep the repository UUID available for retries even if the first write fails.
-            if isNewRepository { try register(repo, as: id, registryLockHeld: holdsRegistryLock(store)) }
-            try store.files.commit(writes)
+            try saveBranchRecord(record, context: context, repo: repo, store: store)
         }
     }
 
@@ -85,10 +76,5 @@ extension BranchLink {
             throw BranchLinkError.input("Multiple saved records match the selected branch.")
         }
         return (context, repo, name, source?.ref, records.first)
-    }
-
-    private func holdsRegistryLock(_ store: IssueStore) -> Bool {
-        // The data directory can also be the local settings directory.
-        !store.files.emptySnapshot && store.files.root.path == registry.files.root.resolvingSymlinksInPath().path
     }
 }

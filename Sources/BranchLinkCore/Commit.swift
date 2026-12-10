@@ -75,24 +75,70 @@ private enum CommitMessageSource {
 }
 
 extension BranchLink {
+    package func registerCommitMessage(scope: Scope, mode: CommitMessageMode, branch explicitBranch: String?,
+                                       lastBranch: Bool, commit ref: String?) throws -> String {
+        let store = try store(scope)
+        return try access(store, create: true) { store in
+            let settings = try holdsRegistryLock(store) ? registry.read() : registry.load()
+            let context = try resolve(scope.repository, store: store, localRequired: true,
+                                      allowingRegistration: true, localSettings: settings)
+            if let change = context.pendingChange {
+                throw BranchLinkError.input(change + " Run branchlink repo add to confirm.")
+            }
+            let repo = try requireLocal(context)
+            let source = try lastBranch ? git.lastMergeSource(in: repo) : nil
+            let name = try source?.name ?? branchName(explicitBranch, context: context)
+            let records = try selectedRecords(name, context: context, store: store, requiringMatch: !lastBranch)
+            guard records.count <= 1 else {
+                throw BranchLinkError.input("Multiple saved records match the selected branch.")
+            }
+            let branchRef = "refs/heads/" + name
+            let hash = try git.commit(ref ?? source?.ref ?? branchRef, in: repo)
+            let message = try git.readCommitMessage(at: hash, in: repo)
+            let record: BranchRecord
+            if let existing = records.first {
+                record = existing
+            } else {
+                let now = clock()
+                var newRecord = BranchRecord(name: name, baseRef: nil, now: now)
+                if let source, try !git.branches(in: repo).contains(name) {
+                    newRecord.lastKnownCommit = try git.commit(source.ref, in: repo)
+                    newRecord.missingSince = now
+                } else {
+                    newRecord.lastKnownCommit = try git.commit(branchRef, in: repo)
+                    newRecord.reflogCreation = try git.creation(of: name, in: repo)
+                }
+                guard !containsConflictMarkers(message) else {
+                    throw BranchLinkError.storage("The text contains unresolved merge conflict markers.")
+                }
+                try saveBranchRecord(newRecord, context: context, repo: repo, store: store)
+                record = newRecord
+            }
+            try store.files.writeText(message, to: store.commitMessagePath(context.record.id, record, mode: mode))
+            return mode.reusableMessage(message)
+        }
+    }
+
     package func commitMessage(scope: Scope, mode: CommitMessageMode, regenerate: Bool, committing: Bool,
-                               lastBranch: Bool = false) async throws -> String {
+                               lastBranch: Bool = false, branch: String? = nil) async throws -> String {
         try await commitMessage(scope: scope, mode: mode, regenerate: regenerate, committing: committing,
-                                lastBranch: lastBranch, model: AppleCommitMessageModel())
+                                lastBranch: lastBranch, branch: branch, model: AppleCommitMessageModel())
     }
 
     func commitMessage(scope: Scope, mode: CommitMessageMode, regenerate: Bool, committing: Bool,
-                       lastBranch: Bool = false, model: any CommitMessageModel) async throws -> String {
-        if lastBranch && (regenerate || committing) {
-            throw BranchLinkError.input("--last-branch requires --show or --copy and cannot be used with --regenerate.")
+                       lastBranch: Bool = false, branch explicitBranch: String? = nil,
+                       model: any CommitMessageModel) async throws -> String {
+        if (lastBranch || explicitBranch != nil) && (regenerate || committing) {
+            let option = lastBranch ? "--last-branch" : "--branch"
+            throw BranchLinkError.input("\(option) requires --show or --copy and cannot be used with --regenerate.")
         }
-        let branchDescription = lastBranch ? "last merged branch" : "current branch"
+        let branchDescription = lastBranch ? "last merged branch" : explicitBranch.map { "branch '\($0)'" } ?? "current branch"
         let store = try store(scope)
         let settings = try registry.load()
         let (repo, branch, path, source) = try access(store) { store -> (LocalRepository, String, String, CommitMessageSource) in
             let context = try resolve(scope.repository, store: store, localRequired: true, localSettings: settings)
             let repo = try requireLocal(context)
-            let branch = try lastBranch ? git.lastMergedBranch(in: repo) : git.currentBranch(in: repo)
+            let branch = try lastBranch ? git.lastMergedBranch(in: repo) : branchName(explicitBranch, context: context)
             let records = try selectedRecords(branch, context: context, store: store, requiringMatch: !lastBranch)
             if records.count > 1 { throw BranchLinkError.input("Multiple saved records match the \(branchDescription).") }
             guard let record = records.first else {
