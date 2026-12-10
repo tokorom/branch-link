@@ -180,21 +180,36 @@ private struct CLIResult {
 
     let lastBranch = ["show", "--last-branch"]
     let lastMetadata = ["meta", "--last-branch"]
+    let lastCommit = ["commit", "--show", "--last-branch"]
     #expect(try cli(lastBranch + ["--branch", "main", "--json"]).code == 2)
     #expect(try cli(lastBranch + ["--json"]).code == 4)
     #expect(try cli(lastMetadata + ["version"]).code == 4)
+    #expect(try cli(lastCommit).code == 4)
+    #expect(try cli(["commit", "--last-branch"]).code == 2)
+    #expect(try cli(lastCommit + ["--regenerate"]).code == 2)
 
     // Introduce the PR merge via a ref update, as when fetching a merge from GitHub.
     try fixture.git(["switch", "-c", "feature/captions"])
     try fixture.git(["commit", "--allow-empty", "-m", "Fix captions"])
     try #require(try cli(arguments, input: json).code == 0)
     try #require(try cli(["meta", "version", "1.2.3"]).code == 0)
+    try Data("Fixed captions\n".utf8).write(to: fixture.repository.appending(path: "tracked"))
+    try fixture.git(["add", "tracked"])
+    let savedMessage = try cli(["commit", "--regenerate", "--show"])
+    try #require(savedMessage.code == 0)
+    #expect(savedMessage.output == Data("Caption bug\n\n\(issueURL)\n".utf8))
+    try fixture.git(["commit", "-m", "Fix tracked file"])
     try fixture.git(["switch", "-c", "test-pr-merge", "main"])
     try fixture.git(["merge", "--no-ff", "-m", "Merge pull request #9 from fork/feature/captions", "feature/captions"])
     let prMerge = try fixture.git(["rev-parse", "HEAD"])
     try fixture.git(["update-ref", "-m", "pull: Fast-forward", "refs/heads/main", prMerge])
     try fixture.git(["switch", "main"])
     try fixture.git(["branch", "-d", "feature/captions", "test-pr-merge"])
+    let mergedMessage = try cli(lastCommit)
+    #expect(mergedMessage.code == 0 && mergedMessage.output == savedMessage.output)
+    #expect(try cli(lastCommit + ["--fm"]).code == 4)
+    #expect(try cli(["commit", "--show"]).code == 4)
+    #expect(try fixture.git(["rev-parse", "HEAD"]) == prMerge)
     let mergedVersion = try cli(lastMetadata + ["version"])
     #expect(mergedVersion.code == 0 && mergedVersion.output == Data("1.2.3\n".utf8))
     #expect(try cli(lastMetadata + ["--list"]).output == Data("version=1.2.3\n".utf8))
@@ -221,6 +236,7 @@ private struct CLIResult {
     try fixture.git(["merge", "--ff-only", "feature/second"])
     try fixture.git(["commit", "--allow-empty", "-m", "Follow-up on main"])
     #expect(try cli(lastBranch + ["--title"]).output == Data("Second issue\n".utf8))
+    #expect(try cli(lastCommit).code == 4)
     try fixture.git(["reset", "--keep", prMerge])
     #expect(try cli(lastBranch + ["--title"]).output == Data("Caption bug\n".utf8))
 
