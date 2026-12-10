@@ -184,6 +184,7 @@ private struct CLIResult {
     #expect(try cli(lastBranch + ["--branch", "main", "--json"]).code == 2)
     #expect(try cli(lastBranch + ["--json"]).code == 4)
     #expect(try cli(lastMetadata + ["version"]).code == 4)
+    #expect(try cli(lastMetadata + ["version", "1.2.3"]).code == 4)
     #expect(try cli(lastCommit).code == 4)
     #expect(try cli(["commit", "--last-branch"]).code == 2)
     #expect(try cli(lastCommit + ["--regenerate"]).code == 2)
@@ -215,9 +216,6 @@ private struct CLIResult {
     #expect(try cli(lastMetadata + ["--list"]).output == Data("version=1.2.3\n".utf8))
     #expect(try cli(lastMetadata + ["--json"]).object()["result"] as? [String: String] == ["version": "1.2.3"])
     #expect(try cli(lastMetadata + ["missing"]).code == 4)
-    for operation in [["version", "changed"], ["--unset", "version"], ["--clear"]] {
-        #expect(try cli(lastMetadata + operation).code == 2)
-    }
     #expect(try cli(["meta", "version"]).code == 4)
     let showPR = try cli(lastBranch + ["--format", "json"])
     #expect(showPR.code == 0)
@@ -228,6 +226,22 @@ private struct CLIResult {
         #expect(rendered.code == 0)
         #expect(rendered.output == Data("Caption bug (1.2.3) \(issueURL)\n".utf8))
     }
+
+    try #require(try cli(["meta", "version", "main"]).code == 0)
+    let updatedVersion = try cli(["meta", "version", "1.2.4", "--last-branch"])
+    #expect(updatedVersion.code == 0 && updatedVersion.output.isEmpty)
+    #expect(try cli(lastMetadata + ["version"]).output == Data("1.2.4\n".utf8))
+    #expect(try cli(lastMetadata + ["--list", "--clear"]).code == 2)
+    #expect(try cli(lastMetadata + ["--unset", "version"]).code == 0)
+    #expect(try cli(lastMetadata + ["--unset", "version"]).code == 4)
+    try #require(try cli(lastMetadata + ["version", "1.2.5"]).code == 0)
+    let clearedMetadata = try cli(lastMetadata + ["--clear"])
+    #expect(clearedMetadata.code == 0 && clearedMetadata.output.isEmpty)
+    #expect(try cli(lastMetadata + ["--clear"]).code == 0)
+    #expect(try cli(lastMetadata + ["--json"]).object()["result"] as? [String: String] == [:])
+    #expect(try cli(["meta", "version"]).output == Data("main\n".utf8))
+    #expect(try cli(lastBranch + ["--format", "json"]).output == showPR.output)
+    #expect(try cli(lastCommit).output == savedMessage.output)
 
     try fixture.git(["switch", "-c", "feature/second"])
     try fixture.git(["commit", "--allow-empty", "-m", "Second change"])
@@ -246,10 +260,14 @@ private struct CLIResult {
 
     try fixture.git(["switch", "-c", "feature/metadata-only"])
     try fixture.git(["commit", "--allow-empty", "-m", "Metadata-only change"])
-    try #require(try cli(["meta", "version", "1.2.4"]).code == 0)
     try fixture.git(["switch", "main"])
     try fixture.git(["merge", "--ff-only", "feature/metadata-only"])
     try fixture.git(["branch", "-d", "feature/metadata-only"])
-    #expect(try cli(lastMetadata + ["version"]).output == Data("1.2.4\n".utf8))
+    #expect(try cli(lastMetadata + ["version"]).code == 4)
+    #expect(try cli(lastMetadata + ["--clear"]).code == 0)
+    try #require(try cli(lastMetadata + ["version", "1.2.6"]).code == 0)
+    let firstVersion = try cli(lastMetadata + ["version"])
+    #expect(firstVersion.code == 0 && firstVersion.output == Data("1.2.6\n".utf8))
+    #expect(try cli(["meta", "version"]).output == Data("main\n".utf8))
     #expect(try cli(lastBranch + ["--title"]).code == 4)
 }

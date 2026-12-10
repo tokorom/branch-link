@@ -28,15 +28,15 @@ extension BranchLink {
     package func metadata(scope: Scope, lastBranch: Bool = false) throws -> [String: String] {
         let store = try store(scope)
         return try access(store) { store in
-            let (_, _, _, record) = try metadataBranch(scope: scope, store: store, lastBranch: lastBranch)
-            return record?.metadata ?? [:]
+            let target = try metadataBranch(scope: scope, store: store, lastBranch: lastBranch)
+            return target.record?.metadata ?? [:]
         }
     }
 
-    package func changeMetadata(scope: Scope, change: MetadataChange) throws {
+    package func changeMetadata(scope: Scope, change: MetadataChange, lastBranch: Bool = false) throws {
         let store = try store(scope)
         try access(store, create: change.createsRecord) { store in
-            let (context, repo, name, previous) = try metadataBranch(scope: scope, store: store)
+            let (context, repo, name, mergedRef, previous) = try metadataBranch(scope: scope, store: store, lastBranch: lastBranch)
             let existing = previous?.metadata ?? [:]
             var entries = existing
             try change.apply(to: &entries)
@@ -45,8 +45,13 @@ extension BranchLink {
             let now = clock()
             var record = previous ?? BranchRecord(name: name, baseRef: nil, now: now)
             if previous == nil {
-                record.lastKnownCommit = try git.commit("refs/heads/" + name, in: repo)
-                record.reflogCreation = try git.creation(of: name, in: repo)
+                if let mergedRef, try !git.branches(in: repo).contains(name) {
+                    record.lastKnownCommit = try git.commit(mergedRef, in: repo)
+                    record.missingSince = now
+                } else {
+                    record.lastKnownCommit = try git.commit("refs/heads/" + name, in: repo)
+                    record.reflogCreation = try git.creation(of: name, in: repo)
+                }
             }
             record.metadata = entries.isEmpty ? nil : entries
             record.updatedAt = now
@@ -64,7 +69,8 @@ extension BranchLink {
         }
     }
 
-    private func metadataBranch(scope: Scope, store: IssueStore, lastBranch: Bool = false) throws -> (Context, LocalRepository, String, BranchRecord?) {
+    private func metadataBranch(scope: Scope, store: IssueStore, lastBranch: Bool) throws
+        -> (context: Context, repo: LocalRepository, name: String, mergedRef: String?, record: BranchRecord?) {
         let settings = try holdsRegistryLock(store) ? registry.read() : registry.load()
         let context = try resolve(scope.repository, store: store, localRequired: true,
                                   allowingRegistration: true, localSettings: settings)
@@ -72,12 +78,13 @@ extension BranchLink {
             throw BranchLinkError.input(change + " Run branchlink repo add to confirm.")
         }
         let repo = try requireLocal(context)
-        let name = try lastBranch ? git.lastMergedBranch(in: repo) : git.currentBranch(in: repo)
+        let source = try lastBranch ? git.lastMergeSource(in: repo) : nil
+        let name = try source?.name ?? git.currentBranch(in: repo)
         let records = try selectedRecords(name, context: context, store: store, requiringMatch: !lastBranch)
         guard records.count <= 1 else {
             throw BranchLinkError.input("Multiple saved records match the selected branch.")
         }
-        return (context, repo, name, records.first)
+        return (context, repo, name, source?.ref, records.first)
     }
 
     private func holdsRegistryLock(_ store: IssueStore) -> Bool {
