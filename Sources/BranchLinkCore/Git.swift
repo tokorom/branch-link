@@ -366,15 +366,18 @@ public struct GitClient: Sendable {
         guard result.status == 0 else { throw BranchLinkError.git("git commit exited with status \(result.status).") }
 
         // Read the committed message, including Git cleanup and any hook edits.
-        let saved: CommandResult
         do {
-            saved = try run(["log", "-1", "--no-notes", "--no-show-signature", "--encoding=UTF-8",
-                             "--format=format:%B", "refs/heads/" + branch, "--"], at: repo.root)
+            return try readCommitMessage(at: "refs/heads/" + branch, in: repo)
         } catch {
             throw BranchLinkError(8, "commit_message_read_failed", "Git committed successfully, but the final message could not be read.")
         }
+    }
+
+    func readCommitMessage(at ref: String, in repo: LocalRepository) throws -> String {
+        let saved = try run(["log", "-1", "--no-notes", "--no-show-signature", "--encoding=UTF-8",
+                             "--format=format:%B", ref, "--"], at: repo.root)
         guard saved.status == 0, let text = String(data: saved.stdout, encoding: .utf8) else {
-            throw BranchLinkError(8, "commit_message_read_failed", "Git committed successfully, but the final message could not be read.")
+            throw BranchLinkError.git("Could not read the Git commit message as UTF-8.")
         }
         return text
     }

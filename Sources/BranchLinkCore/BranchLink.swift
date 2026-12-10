@@ -136,6 +136,24 @@ package struct BranchLink: Sendable {
         }
     }
 
+    func holdsRegistryLock(_ store: IssueStore) -> Bool {
+        // The data directory can also be the local settings directory.
+        !store.files.emptySnapshot && store.files.root.path == registry.files.root.resolvingSymlinksInPath().path
+    }
+
+    func saveBranchRecord(_ record: BranchRecord, context: Context, repo: LocalRepository, store: IssueStore) throws {
+        let id = context.record.id
+        var files = [store.branchPath(id, record): try FileStore.jsonData(record)]
+        let isNewRepository = try store.repository(id) == nil
+        if isNewRepository {
+            files[store.repositoryPath(id)] = try FileStore.jsonData(context.record)
+        }
+        let writes = try store.prepare(files)
+        // Keep the repository UUID available for retries if the data write fails.
+        if isNewRepository { try register(repo, as: id, registryLockHeld: holdsRegistryLock(store)) }
+        try store.files.commit(writes)
+    }
+
     package func addRepository(path: String, scope: Scope, confirm: (String) throws -> Void) throws -> RepositoryView {
         let store = try store(scope)
         let localSettings = try registry.load()

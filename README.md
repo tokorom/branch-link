@@ -28,3 +28,14 @@ branchlink commit --fm --regenerate --show --copy # AI で再生成して表示�
 `--fm` の生成メッセージは最大 6 行です。1 行要約、空行、Issue URL、最大 3 行の変更概要が続きます。メッセージはデータディレクトリ（既定は `~/.branchlink`）にリポジトリ・ブランチ・方式ごとに保存され、次回に再利用されます。コミットが成功すると、Git が記録したメッセージで更新されます。`--regenerate` で選択した方式の初期メッセージを作り直せます。従来の保存済みメッセージは `--fm` で利用できます。
 
 `--show` と `--copy` はそれぞれ単独でも併用でも、エディタを開かずに実行できます。保存済みのメッセージを表示・コピーするだけなら、ステージング済みの変更や Apple Intelligence は不要です。新規生成・再生成には現在のブランチへの Issue 1 件の紐づけが必要です。
+
+## 既存のコミットメッセージを登録する
+
+Git に記録済みの件名と本文を、対象ブランチの保存済みメッセージとして登録できます。`--last-branch --last-commit` はマージ時点のマージ元コミットを使い、マージ元ブランチを削除した後も使えます。
+
+```sh
+branchlink commit --last-commit
+branchlink commit --last-branch --last-commit
+branchlink commit --branch feature/example --commit a1b2c3d
+branchlink commit --show --branch feature/example
+```
