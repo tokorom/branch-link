@@ -10,7 +10,7 @@ struct Show: ParsableCommand {
     @OptionGroup var terminal: TerminalOptions
     @Flag(help: "Show the issues saved for the last branch merged into the current branch.") var lastBranch = false
     @Option(help: "Output text, json, or markdown.") var format: ShowFormat?
-    @Option(help: ArgumentHelp("Render each issue using {{title}}, {{body}}, {{url}}, {{meta:key}}, and {{nl}} (newline).",
+    @Option(help: ArgumentHelp("Render each issue using {{branch}}, {{title}}, {{body}}, {{url}}, {{meta:key}}, and {{nl}} (newline).",
                                valueName: "format")) var custom: String?
     @Flag(help: "Show only issue URLs.") var url = false
     @Flag(help: "Show only issue titles.") var title = false
@@ -35,7 +35,7 @@ struct Show: ParsableCommand {
         let console = terminal.console(command: "show", jsonFormat: json)
         let result = try BranchLink().savedIssues(scope: scope.scope, branch: target.branch, lastBranch: lastBranch)
         if let custom {
-            let values = result.issues.map { render(custom, for: $0) }
+            let values = result.issues.map { render(custom, for: $0, branch: result.branch) }
             try console.show(values, text: values.joined(separator: "\n"))
             return
         }
@@ -54,14 +54,15 @@ struct Show: ParsableCommand {
             if !comments { saved.issue.comments = nil }
             return saved
         }
-        let text = issues.map { issueText($0.issue, markdown: format == .markdown, comments: comments) }
+        let issueDetails = issues.map { issueText($0.issue, markdown: format == .markdown, comments: comments) }
             .joined(separator: "\n\n---\n\n")
-        try console.show(IssueView(branch: result.branch, issues: issues), text: text)
+        try console.show(IssueView(branch: result.branch, issues: issues), text: "Branch: \(result.branch)\n\n\(issueDetails)")
     }
 
-    private func render(_ format: String, for saved: SavedIssue) -> String {
-        format.replacing(#/\{\{(title|body|url|nl|meta:(?:(?!\}\}).)+)\}\}/#) { match in
+    private func render(_ format: String, for saved: SavedIssue, branch: String) -> String {
+        format.replacing(#/\{\{(branch|title|body|url|nl|meta:(?:(?!\}\}).)+)\}\}/#) { match in
             switch match.output.1 {
+            case "branch": branch
             case "title": saved.issue.title
             case "body": saved.issue.body
             case "url": saved.issue.url.absoluteString
