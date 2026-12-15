@@ -179,10 +179,18 @@ private struct CLIResult {
     #expect(try cli(["copy", "--all", "--json"]).code == 4)
 
     let lastBranch = ["show", "--last-branch"]
+    let openLastBranch = ["open", "--last-branch", "--local", "--json"]
+    let switchLastBranch = ["switch", "--last-branch", "--json"]
     let lastMetadata = ["meta", "--last-branch"]
     let lastCommit = ["commit", "--show", "--last-branch"]
     #expect(try cli(lastBranch + ["--branch", "main", "--json"]).code == 2)
     #expect(try cli(lastBranch + ["--json"]).code == 4)
+    #expect(try cli(openLastBranch + ["--branch", "main"]).code == 2)
+    #expect(try cli(openLastBranch).code == 4)
+    #expect(try cli(switchLastBranch).code == 4)
+    for conflictingTarget in [["--branch", "main"], ["--url", issueURL], ["captions"]] {
+        #expect(try cli(switchLastBranch + conflictingTarget).code == 2)
+    }
     #expect(try cli(lastMetadata + ["version"]).code == 4)
     #expect(try cli(lastMetadata + ["version", "1.2.3"]).code == 4)
     #expect(try cli(lastCommit).code == 4)
@@ -225,6 +233,11 @@ private struct CLIResult {
     try fixture.git(["update-ref", "-m", "pull: Fast-forward", "refs/heads/main", prMerge])
     try fixture.git(["switch", "main"])
     try fixture.git(["branch", "-d", "feature/captions", "test-pr-merge"])
+    let deletedBranchSwitch = try cli(switchLastBranch)
+    #expect(deletedBranchSwitch.code == 4 && deletedBranchSwitch.output.isEmpty)
+    let switchError = try deletedBranchSwitch.object(stderr: true)["error"] as? [String: String]
+    #expect(switchError?["message"] == "Local branch does not exist.")
+    #expect(try fixture.git(["branch", "--show-current"]) == "main")
     let mergedMessage = try cli(lastCommit)
     #expect(mergedMessage.code == 0 && mergedMessage.output == savedMessage.output)
     #expect(try cli(lastCommit + ["--fm"]).code == 4)
@@ -302,11 +315,24 @@ private struct CLIResult {
     try fixture.git(["merge", "--no-ff", "-m", "Custom merge subject", "feature/second"])
     #expect(try cli(lastBranch + ["--title"]).output == Data("Second issue\n".utf8))
     #expect(try cli(["show", "--json"]).code == 4)
+    try #require(try cli(arguments + ["--branch", "feature/second"], input: json).code == 0)
+    try fixture.git(["branch", "-d", "feature/second"])
+    let ambiguousOpen = try cli(openLastBranch)
+    #expect(ambiguousOpen.code == 2 && ambiguousOpen.output.isEmpty)
+    let openError = try ambiguousOpen.object(stderr: true)["error"] as? [String: String]
+    #expect(openError?["message"] == "More than one result matched. Supply an explicit selection.")
 
     try fixture.git(["switch", "-c", "feature/metadata-only"])
     try fixture.git(["commit", "--allow-empty", "-m", "Metadata-only change"])
     try fixture.git(["switch", "main"])
     try fixture.git(["merge", "--ff-only", "feature/metadata-only"])
+    let emptyStorage = fixture.root.appending(path: "switch-data")
+    let switched = try cli(switchLastBranch + ["--data-dir", emptyStorage.path])
+    #expect(switched.code == 0)
+    #expect(try switched.object()["result"] as? [String: String] == ["branch": "feature/metadata-only"])
+    #expect(try fixture.git(["branch", "--show-current"]) == "feature/metadata-only")
+    #expect(!FileManager.default.fileExists(atPath: emptyStorage.path))
+    try fixture.git(["switch", "main"])
     try fixture.git(["branch", "-d", "feature/metadata-only"])
     let deletedBranchImport = try cli(["commit", "--last-branch", "--last-commit"] + importStorage)
     #expect(deletedBranchImport.code == 0 && deletedBranchImport.output.isEmpty)

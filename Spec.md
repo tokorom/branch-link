@@ -1,7 +1,7 @@
 # BranchLink CLI 仕様書
 
 - 仕様バージョン: 0.1.21
-- 更新日: 2026-12-10
+- 更新日: 2026-12-15
 - 状態: MVP設計案（未実装）
 
 ## 1. 目的
@@ -170,10 +170,13 @@ branchlink show --last-branch --custom '{{meta:version}} {{title}}{{nl}}{{url}}'
 ### 4.5 `open`
 
 ```sh
-branchlink open [--branch <name>] [--all] [--copy|--local]
+branchlink open [--branch <name> | --last-branch] [--all] [--copy|--local]
+branchlink open --last-branch
 ```
 
 元 Issue を既定ブラウザで開く。`--copy` は `copy` コマンドと同じ動作で、`--local` は保存 Markdown を開く。複数 Issue がある場合は対話で選択し、`--all` で全件対象とする。非対話で選択が曖昧ならエラー。`--copy` と `--local` は排他。
+
+`--last-branch` は `show --last-branch` と同じ方法で直近のマージ元ブランチを特定し、ブランチ削除後も保存済み Issue を開ける。`--branch` とは排他で、`--all`、`--copy`、`--local` と併用できる。マージ元を特定できない場合や保存済み Issue がない場合は終了コード 4。
 
 ### 4.6 `search`
 
@@ -230,9 +233,12 @@ branchlink list [--all-repos] [--active|--missing] [--format text|json] [--verbo
 branchlink switch "字幕"
 branchlink switch --branch fix/123-video
 branchlink switch --url https://github.com/example/app/issues/123
+branchlink switch --last-branch
 ```
 
 検索結果から現在のリポジトリ内の既存ブランチを選び、`git switch` する。引数省略時は対話選択。`--yes` は結果が一意の場合のみ自動選択する。非対話時は一意な明示指定または `--yes` が必要。削除済みブランチの再作成、強制切替、stash の自動実行はしない。他の Worktree で checkout 済みの場合はそのパスを案内する。別リポジトリへの移動は MVP 対象外。
+
+`--last-branch` は `show --last-branch` と同じ方法で直近のマージ元ブランチを特定し、現存するローカルブランチに切り替える。Issue の紐づけなしでも使え、非対話時も `--yes` は不要。検索語、`--branch`、`--url` とは排他。マージ元を特定できない場合やローカルブランチが削除済みの場合は終了コード 4。
 
 ### 4.9 `sync`
 
@@ -630,6 +636,7 @@ Core は CLI の入出力に依存させない。プロバイダ、Git 実行、
 - [ ] `meta --last-branch` ですべての付加情報操作ができる。削除済みのマージ元ブランチへの初回設定と、現在のブランチの付加情報に影響しないことを確認する。
 - [ ] show / search / list がネットワークなしで動作する。
 - [ ] `show --last-branch` が GitHub の PR マージとローカルの fast-forward を認識し、削除済みブランチの保存済み Issue も表示できる。
+- [ ] `open --last-branch` で削除済みのマージ元ブランチの保存済み Issue を選べる。`--branch` との排他と、非対話で複数件ある場合の選択条件を確認する。
 - [ ] `show --custom` が複数 Issue を順に展開し、`--last-branch` と併用したときに削除済みのマージ元ブランチの付加情報も表示できる。
 - [ ] copy で保存済み Issue の URL をコピーでき、非対話で複数件ある場合は `--all` で全件をコピーできる。
 - [ ] commit で既定の `--title` が AI を使わずタイトル・空行・URL を生成し、`--fm` が AI 生成を明示的に選ぶ。方式・ブランチ単位で保存・再利用し、再生成失敗時の保持、表示・コピーとオプション併用を確認する。
@@ -641,6 +648,7 @@ Core は CLI の入出力に依存させない。プロバイダ、Git 実行、
 - [ ] 対話モードの通常検索と `search --fzf` の両方で、選んだ項目からブランチ切り替え、Issue の表示、URL のコピー、ブラウザで開く操作を選べる。アクション選択で Return を押すと、切り替え可能な場合は対象ブランチに切り替わる。キャンセルや非対話モードでは現在のブランチを維持する。
 - [ ] `list --verbose` が保存済み本文を出力し、`search --fzf` で本文だけに含まれる語から対象の紐づけを選べる。fzf がなければ警告を表示する。
 - [ ] switch が既存ブランチに安全に切り替える。
+- [ ] `switch --last-branch` で Issue の紐づけがないマージ元のローカルブランチにも非対話で切り替えられ、マージ元が削除済みなら終了コード 4 になる。
 - [ ] ブランチ削除後も保存情報が残り検索できる。
 - [ ] 同一リポジトリの Worktree / 別 Clone を正しく識別できる。
 - [ ] 保存先を Git でバックアップし、別端末で再登録・参照できる。
@@ -683,6 +691,7 @@ Core は CLI の入出力に依存させない。プロバイダ、Git 実行、
 
 | バージョン | 日付 | 内容 |
 |---|---|---|
+| 未リリース | | `open` と `switch` による直近のマージ元ブランチの指定（`--last-branch`）を追加 |
 | 未リリース | | `commit --regenerate` の対象ブランチ指定と、ステージング済みの変更がない場合のメッセージ上書きに対応 |
 | 0.1.21 | 2026-12-10 | `commit --last-commit` と `commit --commit <ref>` による既存メッセージの登録と `--branch` による対象指定を追加 |
 | 0.1.20 | 2026-12-10 | `meta --last-branch` による直近のマージ元ブランチの付加情報の設定・削除を追加 |

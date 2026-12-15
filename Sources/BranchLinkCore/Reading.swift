@@ -213,18 +213,26 @@ extension BranchLink {
     }
 
     package func switchBranch(scope: Scope, branch: String) throws {
+        try git.switchBranch(branch, in: switchRepository(scope: scope))
+    }
+
+    package func switchToLastMergedBranch(scope: Scope) throws -> String {
+        let local = try switchRepository(scope: scope)
+        let branch = try git.lastMergedBranch(in: local)
+        try git.switchBranch(branch, in: local)
+        return branch
+    }
+
+    private func switchRepository(scope: Scope) throws -> LocalRepository {
         let settings = try registry.load()
         // An explicit local path or the current checkout can be switched without
         // initializing storage when the user does not need a saved link.
         if scope.repository == nil || scope.repository.map({ FileManager.default.fileExists(atPath: localFile($0, relativeTo: cwd).path) }) == true {
-            let local = try git.repository(at: scope.repository.map { localFile($0, relativeTo: cwd) } ?? cwd)
-            try git.switchBranch(branch, in: local)
-        } else {
-            let store = try store(scope)
-            let local = try access(store) { store in
-                try requireLocal(resolve(scope.repository, store: store, localRequired: true, localSettings: settings))
-            }
-            try git.switchBranch(branch, in: local)
+            return try git.repository(at: scope.repository.map { localFile($0, relativeTo: cwd) } ?? cwd)
+        }
+        let store = try store(scope)
+        return try access(store) { store in
+            try requireLocal(resolve(scope.repository, store: store, localRequired: true, localSettings: settings))
         }
     }
 }

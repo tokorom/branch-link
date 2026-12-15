@@ -87,20 +87,22 @@ private func issueText(_ issue: IssueSnapshot, markdown: Bool = false, comments:
 struct Open: ParsableCommand {
     static let configuration = CommandConfiguration(abstract: "Open issue URLs or their saved Markdown, or copy the URLs.")
     @OptionGroup var options: IssueAccessOptions
+    @Flag(help: "Use the issues saved for the last branch merged into the current branch.") var lastBranch = false
     @Flag(help: "Copy URLs to the clipboard.") var copy = false
     @Flag(help: "Open saved Markdown files.") var local = false
     @Flag(help: "Allow only local or clipboard operations.") var offline = false
 
     func validate() throws {
+        if lastBranch && options.target.branch != nil { throw ValidationError("--last-branch and --branch are mutually exclusive.") }
         if copy && local { throw ValidationError("--copy and --local are mutually exclusive.") }
         if offline && !copy && !local { throw ValidationError("--offline requires --copy or --local.") }
     }
 
     func run() throws {
         if copy {
-            try options.run(.copyURLs, command: "open")
+            try options.run(.copyURLs, command: "open", lastBranch: lastBranch)
         } else {
-            try options.run(local ? .openMarkdown : .openURLs, command: "open")
+            try options.run(local ? .openMarkdown : .openURLs, command: "open", lastBranch: lastBranch)
         }
     }
 }
@@ -123,10 +125,10 @@ struct IssueAccessOptions: ParsableArguments, Sendable {
     @OptionGroup var terminal: TerminalOptions
     @Flag(help: "Use all issues on the branch.") var all = false
 
-    func run(_ action: Action, command: String) throws {
+    func run(_ action: Action, command: String, lastBranch: Bool = false) throws {
         let console = terminal.console(command: command)
         let app = BranchLink()
-        let saved = try app.savedIssues(scope: scope.scope, branch: target.branch).issues
+        let saved = try app.savedIssues(scope: scope.scope, branch: target.branch, lastBranch: lastBranch).issues
         let selected = all ? saved : [try console.choose(saved, label: "Choose an issue: ", name: { $0.issue.title })]
         let values = selected.map { action == .openMarkdown ? $0.path : $0.issue.url.absoluteString }
         try Self.access(action, values: values, app: app, console: console)
@@ -363,24 +365,30 @@ struct Switch: ParsableCommand {
     @OptionGroup var target: BranchOptions
     @OptionGroup var terminal: TerminalOptions
     @Option(help: "Choose the local branch linked to this issue URL.") var url: String?
+    @Flag(help: "Switch to the last branch merged into the current branch.") var lastBranch = false
     @Flag(help: "Automatically choose a unique result.") var yes = false
     @Flag(help: "Use only existing local Git refs and saved issue data.") var offline = false
 
     func validate() throws {
-        if [query, target.branch, url].compactMap({ $0 }).count > 1 {
-            throw ValidationError("Use one of a search term, --branch, or --url.")
+        if [query != nil, target.branch != nil, url != nil, lastBranch].filter({ $0 }).count > 1 {
+            throw ValidationError("Use one of a search term, --branch, --url, or --last-branch.")
         }
     }
 
     func run() throws {
         let console = terminal.console(command: "switch")
         let app = BranchLink()
+        if lastBranch {
+            let branch = try app.switchToLastMergedBranch(scope: scope.scope)
+            try console.show(["branch": branch], text: branch)
+            return
+        }
         let branch: String
         if let explicit = target.branch {
             branch = explicit
         } else {
             if !console.interactive && !yes && url == nil {
-                throw BranchLinkError.input("Non-interactive switch requires --branch, an unambiguous --url, or --yes.")
+                throw BranchLinkError.input("Non-interactive switch requires --branch, --last-branch, an unambiguous --url, or --yes.")
             }
             let reference = try url.map { try IssueReference($0) }
             let candidates = try app.switchCandidates(scope: scope.scope, query: query, reference: reference)
