@@ -1,3 +1,3 @@
-branchlink commit --last-branch --regenerate への対応
+branchlink open / switch も --last-branch に対応する
 
-https://github.com/tokorom/branch-link/issues/38
+https://github.com/tokorom/branch-link/issues/41
