@@ -133,6 +133,7 @@ branchlink show [--branch <name> | --last-branch] [--format text|json|markdown |
 ```
 
 保存済みの Issue を表示する。既定は現在のブランチ。複数 Issue があればすべて表示する。
+`text`（既定）と `markdown` では、先頭に `Branch: <name>` を 1 行表示してから Issue を出力する。`json` では `result.branch` に対象ブランチ名を含める。フィールド限定オプションは指定した値のみを出力する。
 
 | オプション | 説明 |
 |---|---|
@@ -153,6 +154,7 @@ branchlink show [--branch <name> | --last-branch] [--format text|json|markdown |
 
 | プレースホルダー | 展開する値 |
 |---|---|
+| `{{branch}}` | 対象ブランチ名 |
 | `{{title}}` | Issue のタイトル |
 | `{{body}}` | Issue の本文 |
 | `{{url}}` | Issue の URL |
@@ -164,7 +166,7 @@ branchlink show [--branch <name> | --last-branch] [--format text|json|markdown |
 
 ```sh
 branchlink show --custom 'たとえばタイトルは => {{title}}'
-branchlink show --last-branch --custom '{{meta:version}} {{title}}{{nl}}{{url}}'
+branchlink show --last-branch --custom '{{branch}} {{meta:version}} {{title}}{{nl}}{{url}}'
 ```
 
 ### 4.5 `open`
@@ -206,7 +208,7 @@ branchlink search --fzf "字幕"
 対話モードの通常検索では、検索結果が 1 件ならその項目を対象とし、複数なら番号で 1 件を選ぶ。同じブランチに紐づく複数の Issue も、それぞれ検索結果から選べる。通常検索と `--fzf` は、項目確定後に同じ番号メニューを表示する。
 
 - ブランチに切り替える。対象リポジトリに現存するローカルブランチが対象で、`switch` と同じ Git 操作を行う。`--all-repos` ではこの項目を表示しない。
-- 選んだ Issue の保存内容を `show` と同じテキスト形式で表示する。
+- 選んだ Issue の保存内容を `show` の Issue 本体と同じテキスト形式で表示する。
 - 選んだ Issue の URL をクリップボードにコピーする。
 - 選んだ Issue を既定ブラウザで開く。
 - キャンセルする。
@@ -635,6 +637,7 @@ Core は CLI の入出力に依存させない。プロバイダ、Git 実行、
 - [ ] Issue の紐づけ前後で `meta` を使って設定・取得・一覧・削除ができ、ブランチ間で付加情報が分離される。
 - [ ] `meta --last-branch` ですべての付加情報操作ができる。削除済みのマージ元ブランチへの初回設定と、現在のブランチの付加情報に影響しないことを確認する。
 - [ ] show / search / list がネットワークなしで動作する。
+- [ ] `show` のテキストと Markdown で対象ブランチ名が先頭に 1 回表示され、JSON の `result.branch` と `--custom` の `{{branch}}` にも対象名が入る。フィールド限定出力は指定した値のみを返す。
 - [ ] `show --last-branch` が GitHub の PR マージとローカルの fast-forward を認識し、削除済みブランチの保存済み Issue も表示できる。
 - [ ] `open --last-branch` で削除済みのマージ元ブランチの保存済み Issue を選べる。`--branch` との排他と、非対話で複数件ある場合の選択条件を確認する。
 - [ ] `show --custom` が複数 Issue を順に展開し、`--last-branch` と併用したときに削除済みのマージ元ブランチの付加情報も表示できる。
@@ -691,6 +694,7 @@ Core は CLI の入出力に依存させない。プロバイダ、Git 実行、
 
 | バージョン | 日付 | 内容 |
 |---|---|---|
+| 未リリース | | `show` のテキストと Markdown に対象ブランチ名を表示し、`--custom` に `{{branch}}` を追加 |
 | 未リリース | | `open` と `switch` による直近のマージ元ブランチの指定（`--last-branch`）を追加 |
 | 未リリース | | `commit --regenerate` の対象ブランチ指定と、ステージング済みの変更がない場合のメッセージ上書きに対応 |
 | 0.1.21 | 2026-12-10 | `commit --last-commit` と `commit --commit <ref>` による既存メッセージの登録と `--branch` による対象指定を追加 |

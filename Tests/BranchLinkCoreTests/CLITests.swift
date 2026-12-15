@@ -91,6 +91,10 @@ private struct CLIResult {
     #expect(result["ok"] as? Bool == true)
     #expect(result["branch"] as? String == "main")
     #expect(result["createdBranch"] as? Bool == false)
+    let showCurrent = try cli(["show"])
+    #expect(showCurrent.code == 0)
+    #expect(showCurrent.output == Data("Branch: main\n\nCaption bug\n\n\(issueURL)\n\n外部再生の字幕\n".utf8))
+    #expect(try cli(["show", "--url"]).output == Data("\(issueURL)\n".utf8))
     #expect(try cli(["meta", "review.owner"]).output == Data("佐藤 花子\n".utf8))
     try #require(try cli(["meta", "note", "{{title}}"]).code == 0)
     let custom = try cli(["show", "--custom", "題名={{title}} | {{url}}{{nl}}{{nl}}{{body}}\n{{meta:review.owner}}/{{meta:note}}/{{meta:missing}}/{{unknown}}/{{title}}"])
@@ -251,12 +255,16 @@ private struct CLIResult {
     #expect(try cli(["meta", "version"]).code == 4)
     let showPR = try cli(lastBranch + ["--format", "json"])
     #expect(showPR.code == 0)
+    #expect((try showPR.object()["result"] as? [String: Any])?["branch"] as? String == "feature/captions")
     #expect(showPR.output == (try cli(["show", "--branch", "feature/captions", "--format", "json"])).output)
-    let customFormat = ["--custom", "{{title}} ({{meta:version}}) {{url}}"]
+    let customFormat = ["--custom", "{{branch}} {{title}} ({{meta:version}}) {{url}}"]
     for target in [lastBranch, ["show", "--branch", "feature/captions"]] {
+        let markdown = try cli(target + ["--format", "markdown"])
+        #expect(markdown.code == 0)
+        #expect(String(decoding: markdown.output, as: UTF8.self).hasPrefix("Branch: feature/captions\n\n# Caption bug\n"))
         let rendered = try cli(target + customFormat)
         #expect(rendered.code == 0)
-        #expect(rendered.output == Data("Caption bug (1.2.3) \(issueURL)\n".utf8))
+        #expect(rendered.output == Data("feature/captions Caption bug (1.2.3) \(issueURL)\n".utf8))
     }
 
     try #require(try cli(["meta", "version", "main"]).code == 0)
