@@ -70,9 +70,14 @@ struct AppleCommitMessageModel: CommitMessageModel {
     }
 }
 
-private enum CommitMessageSource {
-    case saved(String)
-    case generate(IssueSnapshot, mergeRef: String?, lastKnownCommit: String?)
+private struct CommitMessageTarget {
+    let repo: LocalRepository
+    let id: String
+    let branch: String
+    let record: BranchRecord
+    let mergeRef: String?
+    let path: String
+    let saved: String?
 }
 
 extension BranchLink {
@@ -121,14 +126,19 @@ extension BranchLink {
     }
 
     package func commitMessage(scope: Scope, mode: CommitMessageMode, regenerate: Bool, committing: Bool,
-                               lastBranch: Bool = false, branch: String? = nil) async throws -> String {
+                               lastBranch: Bool = false, branch: String? = nil,
+                               confirmRegeneration: (String) throws -> Bool) async throws -> String {
         try await commitMessage(scope: scope, mode: mode, regenerate: regenerate, committing: committing,
-                                lastBranch: lastBranch, branch: branch, model: AppleCommitMessageModel())
+                                lastBranch: lastBranch, branch: branch, model: AppleCommitMessageModel(),
+                                confirmRegeneration: confirmRegeneration)
     }
 
     func commitMessage(scope: Scope, mode: CommitMessageMode, regenerate: Bool, committing: Bool,
                        lastBranch: Bool = false, branch explicitBranch: String? = nil,
-                       model: any CommitMessageModel) async throws -> String {
+                       model: any CommitMessageModel,
+                       confirmRegeneration: (String) throws -> Bool = { _ in
+                           throw BranchLinkError.input("Regeneration requires confirmation. Use --regenerate to overwrite the saved message.")
+                       }) async throws -> String {
         if (lastBranch || explicitBranch != nil) && committing && !regenerate {
             let option = lastBranch ? "--last-branch" : "--branch"
             throw BranchLinkError.input("\(option) requires --show, --copy, or --regenerate.")
@@ -136,7 +146,7 @@ extension BranchLink {
         let branchDescription = lastBranch ? "last merged branch" : explicitBranch.map { "branch '\($0)'" } ?? "current branch"
         let store = try store(scope)
         let settings = try registry.load()
-        let (repo, branch, path, source) = try access(store) { store -> (LocalRepository, String, String, CommitMessageSource) in
+        let target = try access(store) { store in
             let context = try resolve(scope.repository, store: store, localRequired: true, localSettings: settings)
             let repo = try requireLocal(context)
             let mergeSource = try lastBranch ? git.lastMergeSource(in: repo) : nil
@@ -149,39 +159,43 @@ extension BranchLink {
             }
             let id = context.record.id
             let path = store.commitMessagePath(id, record, mode: mode)
-            if !regenerate, let message = try store.readCommitMessage(at: path) {
-                return (repo, branch, path, .saved(message))
-            }
+            let saved = try regenerate ? nil : store.readCommitMessage(at: path)
+            return CommitMessageTarget(repo: repo, id: id, branch: branch, record: record,
+                                       mergeRef: mergeSource?.ref, path: path, saved: saved)
+        }
+
+        let repo = target.repo
+        let branch = target.branch
+        let path = target.path
+        let targetsCurrentBranch = !lastBranch && (explicitBranch == nil || (try? git.currentBranch(in: repo)) == branch)
+        let useStagedChanges = try targetsCurrentBranch && (committing || (regenerate && mode == .fm))
+            && git.hasStagedChanges(in: repo)
+        let message: String
+        if let saved = target.saved, !committing || useStagedChanges {
+            message = saved
+        } else {
             guard regenerate || committing else {
                 throw BranchLinkError.missing("No saved commit message for the \(branchDescription).")
             }
+            if let saved = target.saved, try !confirmRegeneration(branch) {
+                return mode.reusableMessage(saved)
+            }
+            let record = target.record
             guard let key = record.issueKeys.first else { throw BranchLinkError.missing("No issue is linked to the \(branchDescription).") }
             guard record.issueKeys.count == 1 else {
                 throw BranchLinkError.input("Cannot generate a commit message while multiple issues are linked to the \(branchDescription).")
             }
-            return (repo, branch, path, .generate(try store.requiredIssue(id, key), mergeRef: mergeSource?.ref,
-                                                 lastKnownCommit: record.lastKnownCommit))
-        }
-
-        let targetsCurrentBranch = !lastBranch && (explicitBranch == nil || (try? git.currentBranch(in: repo)) == branch)
-        let useStagedChanges = try !regenerate || (targetsCurrentBranch && (committing || mode == .fm)
-                                                   && git.hasStagedChanges(in: repo))
-        let message: String
-        switch source {
-        case let .saved(saved):
-            message = saved
-        case let .generate(issue, mergeRef, lastKnownCommit):
+            let issue = try access(store) { try $0.requiredIssue(target.id, key) }
             let diff: String
             if mode == .title {
-                if !regenerate { try git.requireStagedChanges(in: repo) }
                 diff = ""
             } else if useStagedChanges {
                 diff = try git.stagedDiff(in: repo)
             } else {
                 let ref: String
-                if let mergeRef {
+                if let mergeRef = target.mergeRef {
                     ref = mergeRef
-                } else if let lastKnownCommit, try !git.branches(in: repo).contains(branch) {
+                } else if let lastKnownCommit = record.lastKnownCommit, try !git.branches(in: repo).contains(branch) {
                     ref = lastKnownCommit
                 } else {
                     ref = "refs/heads/" + branch
@@ -191,8 +205,8 @@ extension BranchLink {
             let generated = try await generateCommitMessage(for: issue, mode: mode, diff: diff, model: model)
             try Task.checkCancellation()
             message = try access(store) { store in
-                // A concurrent first generation may have saved a message while the model was running.
-                if !regenerate, let current = try store.readCommitMessage(at: path) {
+                // Preserve a message changed during confirmation or generation.
+                if !regenerate, let current = try store.readCommitMessage(at: path), current != target.saved {
                     return current
                 }
                 try store.files.writeText(generated, to: path)

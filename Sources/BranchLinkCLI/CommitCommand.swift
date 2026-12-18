@@ -10,7 +10,7 @@ struct Commit: AsyncParsableCommand {
     @OptionGroup var target: BranchOptions
     @Flag(help: "Use the issue title, a blank line, and the URL (default).") var title = false
     @Flag(help: "Generate a message with Apple Foundation Models.") var fm = false
-    @Flag(help: "Regenerate and save the target branch's message, even without staged changes.") var regenerate = false
+    @Flag(help: "Regenerate and save the target branch's message without confirmation.") var regenerate = false
     @Flag(help: "Show the message without committing.") var show = false
     @Flag(help: "Copy the message to the clipboard without committing.") var copy = false
     @Flag(help: "Target the last branch merged into the current branch.") var lastBranch = false
@@ -35,7 +35,13 @@ struct Commit: AsyncParsableCommand {
                                                     lastBranch: lastBranch, commit: commit)
         } else {
             message = try await app.commitMessage(scope: scope.scope, mode: mode, regenerate: regenerate,
-                                                  committing: !show && !copy, lastBranch: lastBranch, branch: target.branch)
+                                                  committing: !show && !copy, lastBranch: lastBranch, branch: target.branch) { branch in
+                let console = Console(json: false, noInteractive: false)
+                guard console.interactive else {
+                    throw BranchLinkError.input("A commit message is already saved. Use --regenerate to overwrite it.")
+                }
+                return try console.askConfirmation("Regenerate the saved commit message for \(branch)?", defaultYes: true)
+            }
         }
         if copy { try await Self.copyToClipboard(message) }
         if show { try FileHandle.standardOutput.write(contentsOf: Data(message.utf8)) }

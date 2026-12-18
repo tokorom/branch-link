@@ -11,7 +11,7 @@ make build
 
 ## コミットメッセージを生成する
 
-現在のブランチに Issue を紐づけ、コミットに含める変更をステージングします。`branchlink commit` の既定は `--title` です。1 行目に Issue のタイトル、2 行目に空行、3 行目に URL を置いたメッセージを AI なしで作成し、Git エディタで開きます。`--fm` を指定すると、Issue のタイトル・本文とステージング済み差分を使って Apple Foundation Models で生成できます。`--fm` で新規生成するには Apple Intelligence が有効な環境が必要です。
+現在のブランチに Issue を紐づけます。Git コミットを作る場合は、含める変更をステージングします。`branchlink commit` の既定は `--title` です。1 行目に Issue のタイトル、2 行目に空行、3 行目に URL を置いたメッセージを AI なしで作成し、Git エディタで開きます。`--fm` を指定すると、Issue のタイトル・本文とステージング済み差分を使って Apple Foundation Models で生成できます。`--fm` で新規生成するには Apple Intelligence が有効な環境が必要です。
 
 ```sh
 branchlink link https://github.com/owner/repository/issues/123
@@ -25,6 +25,8 @@ branchlink commit --last-branch --regenerate # 直近のマージ元ブランチ
 branchlink commit --fm --copy                # AI 方式の保存済みメッセージをコピー
 branchlink commit --fm --regenerate --show --copy # AI で再生成して表示・コピー
 ```
+
+ステージング済みの変更がないときは、`branchlink commit` でメッセージだけを生成・保存できます。登録済みなら再生成するか確認します。Enter で再生成し、`n` で既存のメッセージを残します。`--regenerate` で確認を省略できます。この場合、`--fm` は最新コミットの差分を使います。
 
 `--fm` の生成メッセージは最大 6 行です。1 行要約、空行、Issue URL、最大 3 行の変更概要が続きます。メッセージはデータディレクトリ（既定は `~/.branchlink`）にリポジトリ・ブランチ・方式ごとに保存され、次回に再利用されます。コミットが成功すると、Git が記録したメッセージで更新されます。`--regenerate` で選択した方式の初期メッセージを作り直せます。従来の保存済みメッセージは `--fm` で利用できます。
 
