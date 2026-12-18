@@ -1,3 +1,3 @@
-showのときは対象となるブランチ名も出力に加える
+branchlink commitを未commitがなくても有効に
 
-https://github.com/tokorom/branch-link/issues/42
+https://github.com/tokorom/branch-link/issues/45
