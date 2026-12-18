@@ -164,6 +164,25 @@ private actor CallCount {
         #expect(!diff.contains("+unrelated staged change"))
         return CommitSummary(subject: "Regenerated feature", details: [])
     }
+    let initial = try await app.commitMessage(scope: scope, mode: .fm, regenerate: false, committing: true, model: model)
+    try Data("unstaged edit\n".utf8).write(to: tracked)
+    let kept = try await app.commitMessage(scope: scope, mode: .fm, regenerate: false, committing: true,
+                                           model: CommitTestModel.unavailable) { branch in
+        #expect(branch == "feature")
+        return false
+    }
+    #expect(kept == initial)
+    let confirmed = try await app.commitMessage(scope: scope, mode: .fm, regenerate: false, committing: true,
+                                              model: CommitTestModel { _, diff in
+        #expect(diff.contains("+feature change"))
+        #expect(!diff.contains("unstaged edit"))
+        return CommitSummary(subject: "Confirmed regeneration", details: [])
+    }) { _ in true }
+    #expect(confirmed.hasPrefix("Confirmed regeneration\n"))
+    #expect(try await app.commitMessage(scope: scope, mode: .fm, regenerate: false, committing: false,
+                                        model: CommitTestModel.unavailable) == confirmed)
+    #expect(try fixture.git(["diff", "--", "tracked"]).contains("+unstaged edit"))
+    try fixture.git(["restore", "--", "tracked"])
     let current = try await app.commitMessage(scope: scope, mode: .fm, regenerate: true, committing: true, model: model)
     #expect(try fixture.git(["rev-parse", "HEAD"]) == tip)
 
