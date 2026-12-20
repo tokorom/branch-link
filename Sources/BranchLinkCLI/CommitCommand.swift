@@ -14,12 +14,22 @@ struct Commit: AsyncParsableCommand {
     @Flag(help: "Show the message without committing.") var show = false
     @Flag(help: "Copy the message to the clipboard without committing.") var copy = false
     @Flag(help: "Target the last branch merged into the current branch.") var lastBranch = false
+    @Option(name: [.customShort("n"), .long], help: ArgumentHelp(
+        "Show saved messages from up to N distinct recently merged branches (--show --last-branch).",
+        valueName: "N"))
+    var maxCount: Int?
     @Flag(help: "Register the message from the target branch's latest commit.") var lastCommit = false
     @Option(help: ArgumentHelp("Register the message from an existing commit.", valueName: "ref")) var commit: String?
 
     func validate() throws {
         if title && fm { throw ValidationError("--title and --fm are mutually exclusive.") }
         if lastBranch && target.branch != nil { throw ValidationError("--last-branch and --branch are mutually exclusive.") }
+        if let maxCount {
+            guard maxCount > 0 else { throw ValidationError("--max-count must be positive.") }
+            guard show && lastBranch && !regenerate && !lastCommit && commit == nil else {
+                throw ValidationError("--max-count requires --show --last-branch without regeneration or registration.")
+            }
+        }
         if lastCommit && commit != nil { throw ValidationError("--last-commit and --commit are mutually exclusive.") }
         if regenerate && (lastCommit || commit != nil) {
             throw ValidationError("--regenerate cannot be used with --last-commit or --commit.")
@@ -30,7 +40,9 @@ struct Commit: AsyncParsableCommand {
         let app = BranchLink()
         let mode: CommitMessageMode = fm ? .fm : .title
         let message: String
-        if lastCommit || commit != nil {
+        if let maxCount, maxCount > 1 {
+            message = try app.recentCommitMessages(scope: scope.scope, mode: mode, limit: maxCount)
+        } else if lastCommit || commit != nil {
             message = try app.registerCommitMessage(scope: scope.scope, mode: mode, branch: target.branch,
                                                     lastBranch: lastBranch, commit: commit)
         } else {

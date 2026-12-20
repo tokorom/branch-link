@@ -310,8 +310,23 @@ private struct CLIResult {
     try fixture.git(["commit", "--allow-empty", "-m", "Follow-up on main"])
     #expect(try cli(lastBranch + ["--title"]).output == Data("Second issue\n".utf8))
     #expect(try cli(lastCommit).code == 4)
+    let recent = lastCommit + ["-n", "2"]
+    #expect(try cli(recent).output == savedMessage.output)
+    #expect(try cli(recent + ["--fm"]).code == 4)
+    #expect(try cli(lastCommit + ["-n", "1"]).code == 4)
+    #expect(try cli(lastCommit + ["-n", "0"]).code == 2)
+    #expect(try cli(["commit", "--show", "-n", "2"]).code == 2)
+    #expect(try cli(["commit", "--last-branch", "-n", "2"]).code == 2)
+    for conflict in [["--regenerate"], ["--last-commit"], ["--commit", "HEAD"], ["--branch", "main"]] {
+        #expect(try cli(recent + conflict).code == 2)
+    }
     let importStorage = ["--data-dir", fixture.root.appending(path: "import-data").path]
     let secondMessage = Data("Second change\n\n日本語の本文\n\nSecond paragraph.\n".utf8)
+    try #require(try cli(["commit", "--last-branch", "--last-commit"]).code == 0)
+    let bothMessages = secondMessage + Data("\n".utf8) + savedMessage.output
+    #expect(try cli(recent).output == bothMessages)
+    #expect(try cli(lastCommit + ["--max-count", "5"]).output == bothMessages)
+    #expect(try cli(lastCommit + ["-n", "1"]).output == secondMessage)
     let lastImport = try cli(["commit", "--last-branch", "--last-commit", "--show"] + importStorage)
     #expect(lastImport.code == 0 && lastImport.output == secondMessage)
     #expect(try cli(["commit", "--last-commit"] + importStorage).code == 0)
@@ -333,6 +348,7 @@ private struct CLIResult {
     #expect(try cli(["show", "--json"]).code == 4)
     try #require(try cli(arguments + ["--branch", "feature/second"], input: json).code == 0)
     try fixture.git(["branch", "-d", "feature/second"])
+    #expect(try cli(recent).output == bothMessages)
     let ambiguousOpen = try cli(openLastBranch)
     #expect(ambiguousOpen.code == 2 && ambiguousOpen.output.isEmpty)
     let openError = try ambiguousOpen.object(stderr: true)["error"] as? [String: String]
@@ -350,6 +366,8 @@ private struct CLIResult {
     #expect(!FileManager.default.fileExists(atPath: emptyStorage.path))
     try fixture.git(["switch", "main"])
     try fixture.git(["branch", "-d", "feature/metadata-only"])
+    #expect(try cli(recent).output == secondMessage)
+    #expect(try cli(lastCommit + ["-n", "3"]).output == bothMessages)
     let deletedBranchImport = try cli(["commit", "--last-branch", "--last-commit"] + importStorage)
     #expect(deletedBranchImport.code == 0 && deletedBranchImport.output.isEmpty)
     #expect(try cli(lastCommit + importStorage).output == Data("Metadata-only change\n".utf8))
