@@ -1,3 +1,7 @@
-branchlink commitを未commitがなくても有効に
+branchlink codex オプションを追加
 
-https://github.com/tokorom/branch-link/issues/45
+https://github.com/tokorom/branch-link/issues/48
+
+commit --show で過去にマージした複数のブランチのcommit messageを全て表示するオプションがほしい
+
+https://github.com/tokorom/branch-link/issues/47
