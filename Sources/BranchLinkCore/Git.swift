@@ -236,14 +236,16 @@ public struct GitClient: Sendable {
     }
 
     func lastMergeSource(in repo: LocalRepository) throws -> (name: String, ref: String) {
+        guard let source = try recentMergeSources(in: repo, limit: 1).first else {
+            throw BranchLinkError.missing("Could not identify the last merged branch.")
+        }
+        return source
+    }
+
+    func recentMergeSources(in repo: LocalRepository, limit: Int) throws -> [(name: String, ref: String)] {
         let prefix = "refs/heads/"
         let ref = try prefix + currentBranch(in: repo)
-        let tip = try commit(ref, in: repo)
-        let merge = try run(["log", "-1", "--first-parent", "--merges", "--no-notes", "--no-show-signature",
-                             "--encoding=UTF-8", "--format=%H%x00%s", tip, "--"], at: repo.root)
-        guard merge.status == 0 else { throw BranchLinkError.git("Could not read Git merge history.") }
-        let entry = merge.output.trimmingCharacters(in: .newlines).split(separator: "\0", maxSplits: 1)
-
+        var cursor: String? = try commit(ref, in: repo)
         let reflog = try run(["reflog", "show", "--grep-reflog=^merge ", "--no-notes", "--no-show-signature",
                               "--encoding=UTF-8", "--format=%H%x00%gs", ref, "--"], at: repo.root)
         guard reflog.status == 0 else { throw BranchLinkError.git("Could not read the current branch's reflog.") }
@@ -257,37 +259,46 @@ public struct GitClient: Sendable {
             sources[fields[0]] = (name, fastForward)
         }
 
-        // Only consider reflog entries on the current first-parent history, up to the latest merge commit.
-        // A reset can leave newer reflog entries for merges that are no longer in this history.
-        if !sources.isEmpty {
-            let range = entry.first.map { "\($0)..\(tip)" } ?? tip
-            let history = try run(["rev-list", "--first-parent", range, "--"], at: repo.root)
-            guard history.status == 0 else { throw BranchLinkError.git("Could not read Git first-parent history.") }
-            for hash in history.output.split(separator: "\n") + entry.prefix(1) {
+        // Walk in first-parent order so resets cannot reintroduce discarded reflog entries.
+        var result: [(name: String, ref: String)] = []
+        var seen = Set<String>()
+        while let tip = cursor {
+            let history = try run(["log", "--first-parent", "-n", "256", "--no-notes", "--no-show-signature",
+                                   "--encoding=UTF-8", "--format=%H%x00%P%x00%s", tip, "--"], at: repo.root)
+            guard history.status == 0 else { throw BranchLinkError.git("Could not read Git merge history.") }
+            cursor = nil
+            for line in history.output.split(separator: "\n") {
+                let fields = line.split(separator: "\0", maxSplits: 2, omittingEmptySubsequences: false)
+                guard fields.count == 3 else { throw BranchLinkError.git("Invalid Git merge history.") }
+                let hash = fields[0]
+                let parents = fields[1].split(separator: " ")
+                cursor = parents.first.map(String.init)
+                let name: Substring?
+                let sourceRef: String
                 if let source = sources[hash] {
-                    let name = source.name.hasPrefix(prefix) ? source.name.dropFirst(prefix.count) : source.name
-                    // A fast-forward points directly to the source tip, even if that tip is itself a merge.
-                    let sourceRef = hash == entry.first && !source.fastForward ? "\(hash)^2" : String(hash)
-                    return (try mergedBranchName(String(name), in: repo), sourceRef)
+                    name = source.name.hasPrefix(prefix) ? source.name.dropFirst(prefix.count) : source.name
+                    // A fast-forward can itself point at a merge commit.
+                    sourceRef = parents.count > 1 && !source.fastForward ? "\(hash)^2" : String(hash)
+                } else if parents.count > 1 {
+                    let subject = fields[2]
+                    name = subject.wholeMatch(of: /Merge branch '(\S+)'(?: into \S+)?/)?.1
+                        ?? subject.wholeMatch(of: /Merge pull request #[0-9]+ from [^\/\s]+\/(\S+)/)?.1
+                    sourceRef = "\(hash)^2"
+                } else {
+                    continue
+                }
+                guard let name, try validBranch(String(name), in: repo) else {
+                    // A single-target operation must never silently select an older merge.
+                    if limit == 1 { return [] }
+                    continue
+                }
+                if seen.insert(String(name)).inserted {
+                    result.append((String(name), sourceRef))
+                    if result.count == limit { return result }
                 }
             }
         }
-
-        // GitHub PR merges and merges fetched from another clone may only have a commit subject.
-        let subject = entry.count == 2 ? entry[1] : ""
-        let name = subject.wholeMatch(of: /Merge branch '(\S+)'(?: into \S+)?/)?.1
-            ?? subject.wholeMatch(of: /Merge pull request #[0-9]+ from [^\/\s]+\/(\S+)/)?.1
-        if let name, let hash = entry.first {
-            return (try mergedBranchName(String(name), in: repo), "\(hash)^2")
-        }
-        throw BranchLinkError.missing("Could not identify the last merged branch.")
-    }
-
-    private func mergedBranchName(_ name: String, in repo: LocalRepository) throws -> String {
-        guard try validBranch(name, in: repo) else {
-            throw BranchLinkError.missing("Could not identify the last merged branch.")
-        }
-        return name
+        return result
     }
 
     public func branches(in repo: LocalRepository) throws -> Set<String> {

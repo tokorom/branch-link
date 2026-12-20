@@ -322,7 +322,7 @@ branchlink copy [--branch <name>] [--all]
 ### 4.15 `commit`
 
 ```sh
-branchlink commit [--title | --fm] [--regenerate | --last-commit | --commit <ref>] [--show] [--copy] [--branch <name> | --last-branch] [--repo <id-or-path>] [--data-dir <path>]
+branchlink commit [--title | --fm] [--regenerate | --last-commit | --commit <ref>] [--show] [--copy] [--branch <name> | --last-branch [--max-count <N>]] [--repo <id-or-path>] [--data-dir <path>]
 ```
 
 既定の対象はローカル Git リポジトリで現在チェックアウトしているブランチ。既定の生成方式は `--title`。新規コミットを作る場合は、選択した方式の保存済みメッセージを再利用し、なければ生成・保存する。そのメッセージを一時ファイルに書き、`git commit --edit --file <一時ファイル>` を実行する。Git に設定されたエディタ、フック、キャンセル処理を使用する。branchlink はファイルを自動でステージングしない。一時ファイルは処理完了後に削除する。コミットに成功した場合は Git が記録した最終メッセージを保存し、失敗・キャンセル時は直前の保存内容を保持する。
@@ -336,12 +336,15 @@ branchlink commit [--title | --fm] [--regenerate | --last-commit | --commit <ref
 | `--copy` | 保存済みメッセージを改行ごと現在の Mac のクリップボードにコピーする |
 | `--branch <name>` | 指定したブランチを対象にする |
 | `--last-branch` | 直近のマージ元ブランチを対象にする |
+| `-n <N>`, `--max-count <N>` | `--show --last-branch` で対象にするマージ元ブランチ数の上限（正の整数、既定は 1） |
 | `--last-commit` | 対象ブランチの最新コミットのメッセージを登録する |
 | `--commit <ref>` | 指定した Git リビジョンのコミットメッセージを登録する |
 
 `--title` と `--fm` は排他。`--show` または `--copy` があればエディタを起動せず、コミットもしない。両方指定した場合は同じメッセージを表示・コピーする。`--regenerate` の併用時は 1 回だけ生成・保存してから表示・コピーする。保存済みメッセージの表示・コピーだけならステージング済みの変更は不要で、選択した方式にメッセージがなければエラーとする。保存済みメッセージの再利用に Foundation Models は不要。
 
 `--branch` と `--last-branch` は排他。表示・コピー、再生成、または既存コミットの登録で指定できる。`show --last-branch` と同じ方法で直近のマージ元を特定し、ブランチ削除後も選択した方式の保存済みメッセージを参照・再生成できる。マージ元を特定できない場合や、表示・コピーする保存済みメッセージがない場合は終了コード 4。
+
+`--show --last-branch -n N` で複数件を指定すると、第1親の履歴から特定できた異なるマージ元ブランチを新しい順に最大 N 件選ぶ。同名のブランチは直近の 1 件だけを数える。選択した方式の保存済みメッセージがないブランチも件数に含め、表示は省略する。メッセージは空行で区切り、1 件も表示できない場合は終了コード 4。`--copy` を併用すると同じ内容をコピーする。件数指定には `--show --last-branch` が必要で、`--regenerate`、`--last-commit`、`--commit` とは併用できない。
 
 ステージング済みの変更がない場合（未ステージの変更のみの場合を含む）、`branchlink commit` は Git エディタを開かず、コミットも作らない。選択した方式のメッセージが未登録なら生成して保存する。登録済みなら再生成するか確認し、Enter または Yes で再生成して保存し、No で既存のメッセージを保持して正常終了する。確認が必要なときに TTY がなければ上書きせず、終了コード 2 で `--regenerate` を案内する。`--regenerate` を指定すると確認を省略する。
 
@@ -353,6 +356,7 @@ branchlink commit [--title | --fm] [--regenerate | --last-commit | --commit <ref
 
 ```sh
 branchlink commit --show --last-branch
+branchlink commit --show --last-branch -n 2
 branchlink commit --last-branch --regenerate
 branchlink commit --branch feature/example --regenerate
 branchlink commit --last-commit
@@ -645,6 +649,7 @@ Core は CLI の入出力に依存させない。プロバイダ、Git 実行、
 - [ ] `show --custom` が複数 Issue を順に展開し、`--last-branch` と併用したときに削除済みのマージ元ブランチの付加情報も表示できる。
 - [ ] copy で保存済み Issue の URL をコピーでき、非対話で複数件ある場合は `--all` で全件をコピーできる。
 - [ ] commit で既定の `--title` が AI を使わずタイトル・空行・URL を生成し、`--fm` が AI 生成を明示的に選ぶ。方式・ブランチ単位で保存・再利用し、再生成失敗時の保持、表示・コピーとオプション併用を確認する。
+- [ ] `commit --show --last-branch -n 2` が PR マージと fast-forward を新しい順に空行区切りで表示し、未保存の分を範囲外から補わない。`--max-count` でも同じ結果になる。
 - [ ] `commit --show --last-branch` で削除済みのマージ元ブランチの保存済みメッセージを表示でき、マージ元や選択した方式のメッセージがない場合は終了コード 4 になる。
 - [ ] ステージング済みの変更がない場合の `commit` で、未登録時の生成・保存、登録済み時の再生成確認（既定は Yes）、No または非対話時の保存内容の維持を確認する。
 - [ ] `commit --regenerate` で現在のブランチ、名前指定、削除済みのマージ元の保存済みメッセージを上書きできる。ステージング済みの変更がない場合と現在と異なるブランチを対象にした場合に、Git 履歴とステージングの内容が変わらないことを確認する。
@@ -698,6 +703,7 @@ Core は CLI の入出力に依存させない。プロバイダ、Git 実行、
 | バージョン | 日付 | 内容 |
 |---|---|---|
 | 未リリース | | `show` のテキストと Markdown に対象ブランチ名を表示し、`--custom` に `{{branch}}` を追加 |
+| 未リリース | | `commit --show --last-branch` に複数ブランチの表示件数指定（`-n` / `--max-count`）を追加 |
 | 未リリース | | `open` と `switch` による直近のマージ元ブランチの指定（`--last-branch`）を追加 |
 | 未リリース | | ステージング済みの変更がない場合の `commit` でメッセージの初回保存と確認付き再生成に対応 |
 | 未リリース | | `commit --regenerate` の対象ブランチ指定と、ステージング済みの変更がない場合のメッセージ上書きに対応 |

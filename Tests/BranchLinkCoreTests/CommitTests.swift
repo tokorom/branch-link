@@ -254,3 +254,20 @@ private actor CallCount {
     #expect(try fixture.git(["diff", "--", "tracked"]).contains("+unstaged"))
     #expect(try await app.commitMessage(scope: scope, mode: .fm, regenerate: false, committing: false, model: CommitTestModel.unavailable) == edited)
 }
+
+@Test func recentMergeSourcesCountRepeatedBranchesOnce() throws {
+    let fixture = try Sandbox()
+    defer { fixture.cleanup() }
+    for branch in ["first", "second", "second"] {
+        try fixture.git(["switch", "-C", branch])
+        try fixture.git(["commit", "--allow-empty", "-m", branch])
+        try fixture.git(["switch", "main"])
+        try fixture.git(["merge", "--ff-only", branch])
+    }
+
+    let git = GitClient()
+    let repo = try git.repository(at: fixture.repository)
+    let sources = try git.recentMergeSources(in: repo, limit: 2)
+    #expect(sources.map(\.name) == ["second", "first"])
+    #expect(try sources.first?.ref == fixture.git(["rev-parse", "second"]))
+}

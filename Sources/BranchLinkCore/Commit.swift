@@ -125,6 +125,31 @@ extension BranchLink {
         }
     }
 
+    package func recentCommitMessages(scope: Scope, mode: CommitMessageMode, limit: Int) throws -> String {
+        let store = try store(scope)
+        let settings = try registry.load()
+        return try access(store) { store in
+            let context = try resolve(scope.repository, store: store, localRequired: true, localSettings: settings)
+            let sources = try git.recentMergeSources(in: requireLocal(context), limit: limit)
+            var messages: [String] = []
+            for source in sources {
+                let records = try selectedRecords(source.name, context: context, store: store)
+                guard records.count <= 1 else {
+                    throw BranchLinkError.input("Multiple saved records match branch '\(source.name)'.")
+                }
+                guard let record = records.first else { continue }
+                let path = store.commitMessagePath(context.record.id, record, mode: mode)
+                if let saved = try store.readCommitMessage(at: path) {
+                    messages.append(mode.reusableMessage(saved))
+                }
+            }
+            guard let last = messages.last else {
+                throw BranchLinkError.missing("No saved commit messages for the recent merged branches.")
+            }
+            return messages.dropLast().map { $0 + ($0.hasSuffix("\n") ? "\n" : "\n\n") }.joined() + last
+        }
+    }
+
     package func commitMessage(scope: Scope, mode: CommitMessageMode, regenerate: Bool, committing: Bool,
                                lastBranch: Bool = false, branch: String? = nil,
                                confirmRegeneration: (String) throws -> Bool) async throws -> String {
