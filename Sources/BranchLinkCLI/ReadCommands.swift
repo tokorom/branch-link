@@ -54,9 +54,14 @@ struct Show: ParsableCommand {
             if !comments { saved.issue.comments = nil }
             return saved
         }
-        let issueDetails = issues.map { issueText($0.issue, markdown: format == .markdown, comments: comments) }
+        try console.show(IssueView(branch: result.branch, issues: issues),
+                         text: Self.text(branch: result.branch, issues: issues, markdown: format == .markdown, comments: comments))
+    }
+
+    static func text(branch: String, issues: [SavedIssue], markdown: Bool = false, comments: Bool = false) -> String {
+        let details = issues.map { issueText($0.issue, markdown: markdown, comments: comments) }
             .joined(separator: "\n\n---\n\n")
-        try console.show(IssueView(branch: result.branch, issues: issues), text: "Branch: \(result.branch)\n\n\(issueDetails)")
+        return "Branch: \(branch)\n\n\(details)"
     }
 
     private func render(_ format: String, for saved: SavedIssue, branch: String) -> String {

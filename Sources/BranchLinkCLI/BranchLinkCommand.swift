@@ -23,7 +23,7 @@ public struct BranchLinkCommand: AsyncParsableCommand {
         version: version,
         subcommands: [Link.self, Unlink.self, Show.self, Open.self, Copy.self,
                       Search.self, List.self, Switch.self, Sync.self, Edit.self,
-                      Repositories.self, Config.self, Auth.self, Commit.self, Meta.self]
+                      Repositories.self, Config.self, Auth.self, Commit.self, Meta.self, Codex.self]
     )
 
     public init() {}
