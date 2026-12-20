@@ -1,7 +1,7 @@
 # BranchLink CLI 仕様書
 
-- 仕様バージョン: 0.1.21
-- 更新日: 2026-12-15
+- 仕様バージョン: 0.1.22
+- 更新日: 2026-12-20
 - 状態: MVP設計案（未実装）
 
 ## 1. 目的
@@ -401,6 +401,19 @@ branchlink meta --last-branch --clear
 
 最初の設定時に、必要に応じて対象ブランチのレコードを作成する。初回設定には対象ブランチのコミットが必要。`--last-branch` の対象ブランチが削除済みの場合は、マージされた時点のコミットを使う。detached HEAD や、保存済みのブランチレコードを一意に照合できない場合はエラーとする。削除操作の対象は付加情報のみ。
 
+### 4.17 `codex`
+
+```text
+branchlink codex open
+branchlink codex new [--prompt [<text>]]
+```
+
+現在の作業ディレクトリを `path` に指定し、macOS の `open` で Codex を開く。`open` は `codex://threads/?path=<path>`、`new` は `codex://threads/new?path=<path>` を使う。
+
+`new` で `--prompt` を指定した場合のみ `&prompt=<text>` を追加する。値を省略すると現在のブランチの `branchlink show` のテキスト（出力時の末尾改行を除く）を使う。取得に失敗した場合は Codex を開かず `show` と同じエラーを返す。明示したテキストを使う場合や `--prompt` がない場合は Git リポジトリも Issue の紐づけも不要。
+
+`path` と `prompt` はそれぞれ URL クエリ値としてエスケープし、URL 全体を 1 引数で渡す。`open` の実行失敗は終了コード 1。
+
 ## 5. データ永続化
 
 ### 5.1 ディレクトリ構造
@@ -642,6 +655,7 @@ Core は CLI の入出力に依存させない。プロバイダ、Git 実行、
 - [ ] 既存ブランチへの紐づけ、新規作成、複数 Issue の紐づけが可能。
 - [ ] Issue の紐づけ前後で `meta` を使って設定・取得・一覧・削除ができ、ブランチ間で付加情報が分離される。
 - [ ] `meta --last-branch` ですべての付加情報操作ができる。削除済みのマージ元ブランチへの初回設定と、現在のブランチの付加情報に影響しないことを確認する。
+- [ ] `codex open` と `codex new` が現在の作業ディレクトリを渡し、`new --prompt` が複数 Issue の表示内容または指定したテキストを改行・記号を含めて渡せる。
 - [ ] show / search / list がネットワークなしで動作する。
 - [ ] `show` のテキストと Markdown で対象ブランチ名が先頭に 1 回表示され、JSON の `result.branch` と `--custom` の `{{branch}}` にも対象名が入る。フィールド限定出力は指定した値のみを返す。
 - [ ] `show --last-branch` が GitHub の PR マージとローカルの fast-forward を認識し、削除済みブランチの保存済み Issue も表示できる。
@@ -702,6 +716,7 @@ Core は CLI の入出力に依存させない。プロバイダ、Git 実行、
 
 | バージョン | 日付 | 内容 |
 |---|---|---|
+| 未リリース | | `codex open` と `codex new [--prompt [<text>]]` を追加 |
 | 未リリース | | `show` のテキストと Markdown に対象ブランチ名を表示し、`--custom` に `{{branch}}` を追加 |
 | 未リリース | | `commit --show --last-branch` に複数ブランチの表示件数指定（`-n` / `--max-count`）を追加 |
 | 未リリース | | `open` と `switch` による直近のマージ元ブランチの指定（`--last-branch`）を追加 |

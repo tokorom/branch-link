@@ -9,6 +9,17 @@ make build
 
 `make install` で `~/.local/bin/branchlink` にインストールできます。コマンドの詳細は [Spec.md](Spec.md) を参照してください。
 
+## 現在のディレクトリで Codex を開く
+
+```sh
+branchlink codex open                        # スレッド一覧を開く
+branchlink codex new                         # 新しいスレッドを開く
+branchlink codex new --prompt                # branchlink show の内容を渡す
+branchlink codex new --prompt "差分を確認して" # 指定したテキストを渡す
+```
+
+値なしの `--prompt` は、現在のブランチに紐づくすべての Issue の本文や開発メモも Codex に渡します。指定したテキストを渡す場合は Issue の紐づけは不要です。
+
 ## コミットメッセージを生成する
 
 現在のブランチに Issue を紐づけます。Git コミットを作る場合は、含める変更をステージングします。`branchlink commit` の既定は `--title` です。1 行目に Issue のタイトル、2 行目に空行、3 行目に URL を置いたメッセージを AI なしで作成し、Git エディタで開きます。`--fm` を指定すると、Issue のタイトル・本文とステージング済み差分を使って Apple Foundation Models で生成できます。`--fm` で新規生成するには Apple Intelligence が有効な環境が必要です。

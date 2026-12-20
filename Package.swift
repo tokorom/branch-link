@@ -25,6 +25,6 @@ let package = Package(
             resources: [.embedInCode("Version.xcconfig")]
         ),
         .executableTarget(name: "branchlink", dependencies: ["BranchLinkCLI"], path: "CLI"),
-        .testTarget(name: "BranchLinkCoreTests", dependencies: ["BranchLinkCore"]),
+        .testTarget(name: "BranchLinkCoreTests", dependencies: ["BranchLinkCore", "BranchLinkCLI"]),
     ]
 )

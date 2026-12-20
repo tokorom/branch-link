@@ -21,7 +21,7 @@ package struct Context: Sendable {
 }
 
 package struct BranchLink: Sendable {
-    let cwd: URL
+    package let cwd: URL
     let registry: LocalRegistry
     package let commands: any CommandRunning
     package let git: GitClient
